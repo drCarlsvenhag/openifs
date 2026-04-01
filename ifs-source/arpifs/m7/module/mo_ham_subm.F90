@@ -59,7 +59,7 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
                         pxtm1,  pxtte,                    &
                         pm6rp,  pm6dry, prhop,  pww,                    &
                         paclc,  pgrvolm1, ppbl, zout3, &
-                        pforest,pout_dnuc)
+                        pforest,pout_dnuc, PLSM, pmolecNH3)
   !
   ! Authors:
   ! --------
@@ -161,7 +161,8 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
                         prhop(kbdim,klev,nclass),     & ! mean mode particle density [kg m-3]
                         pww(kbdim,klev,nclass)         ! aerosol water content for each mode [kg(water) m-3(air)]
 
-
+  REAL(dp) :: PLSM(kbdim)                      !casve: land fraction for clust
+  REAL(dp):: pmolecNH3(kbdim,klev)             ![NH3(g)] [cm-3?]
   !
   ! Streams and stream elements:
   !
@@ -202,7 +203,7 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
   REAL(dp) :: zunitfac, zqunitfac, zfac1
   !<<dod
 
-  REAL(dp):: zdgso4(kbdim,klev)            ! d[H2SO4(g)]/dt [cm-3 s-1]
+  REAL(dp):: zdgso4(kbdim,klev)      ! d[H2SO4(g)]/dt [cm-3 s-1] ,  NH3
 
   REAL(dp):: zrh(kbdim,klev),            & ! relative humidity at t+1 [0,1]
              zrhoa(kbdim,klev),          & ! air mass density [kg m-3]
@@ -492,7 +493,7 @@ INTEGER:: KIDIA
              zm6rp,   zm6dry,  zrhop,   zww,  &  ! Aerosol properties
              zipr,    paclc,                  &  ! Ionization rate, cloud cover
              zdz,     pgrvolm1,               &  ! Layer thickness, grid box volume 
-             ppbl,    zout3,   pforest, pout_dnuc   ) ! Planetary boundary layer top level, zout, forest fraction
+             ppbl,    zout3,   pforest, PLSM, pout_dnuc, pmolecNH3 ) ! Planetary boundary layer top level, zout, forest fraction
 
 
 #ifdef HAMMOZ

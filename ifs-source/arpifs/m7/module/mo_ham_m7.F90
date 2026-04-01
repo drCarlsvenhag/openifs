@@ -169,7 +169,7 @@ SUBROUTINE m7(kproma, kbdim,   klev, krow, &
               pm6rp,  pm6dry,  prhop, pww, &
               pipr,   paclc,               &
               pdz,    pgrvol, ppbl,        &
-              zout3, pforest, pout_dnuc)
+              zout3, pforest, PLSM, pout_dnuc, pmolecNH3)
   !
   ! Authors:
   ! ---------
@@ -269,6 +269,8 @@ SUBROUTINE m7(kproma, kbdim,   klev, krow, &
 
   REAL(dp):: pso4g(kbdim,klev)             ! on input : Gas phase H2SO4 concentration at time t-1 [molec. cm-3]
                                            ! on output: Gas phase H2SO4 concentration at time t+1 [molec. cm-3]
+
+  REAL(dp):: pmolecNH3(kbdim,klev)         ! [NH3(g)] [molec. cm-3?]
   
   REAL(dp):: pdso4g(kbdim,klev)            ! d[H2SO4(g)]/dt [cm-3 s-1] for processes preceding m7
   
@@ -301,6 +303,9 @@ REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,5)
   REAL(dp):: zanew(kbdim,klev)           ! Number of nucleated particles [cm-3] over one timstep
   REAL(dp):: za4delt(kbdim,klev,naerocomp) ! Change in H2SO4 contents [cm-3] of the aerosol modes over one timstep
   REAL(dp)::   zout3(kbdim,klev,2*(naerocomp+nclass))
+
+  REAL(dp):: PLSM(kbdim)                       ! casve: land-sea mask for clust            [0-1]
+
 
   INTEGER::jn,jclass
   !--- 0) Initialisations ------------------------------------------------------
@@ -422,7 +427,7 @@ REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,5)
   IF (nsnucl+nonucl.gt.0) CALL m7_nuck(kproma,  kbdim,  klev,   krow,          &
                                        papp1,   ptp1,   prhp1,  paclc,   pipr, &
                                        pso4g,   zcs,    zanew,  za4delt, pdz, ppbl, &
-                                       pforest, pout_dnuc)
+                                       pforest, PLSM, pout_dnuc, pmolecNH3)
 #ifdef HAMMOZ
   !>>dod timers
   IF (ltimer) THEN
@@ -2105,7 +2110,7 @@ END SUBROUTINE m7_prod_cond
 SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
                    papp1,   ptp1,   prhp1,  paclc,   pipr, &
                    ph2so4,  pcs,    panew,  pa4delt, pdz,  &
-                   ppbl, pforest, pout_dnuc)
+                   ppbl, pforest, PLSM, pout_dnuc, pmolecNH3)
   ! 
   ! Authors:
   ! --------
@@ -2169,7 +2174,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   USE mo_physical_constants, ONLY: avo
   USE mo_ham_m7ctl,    ONLY: nsnucl, nonucl
   USE mo_ham,          ONLY: naerocomp, mw_so4
-  USE mo_ham_m7_nucl,  ONLY: nucl_vehkamaeki, nucl_kazil_lovejoy, &
+  USE mo_ham_m7_nucl,  ONLY: nucl_vehkamaeki, nucl_kazil_lovejoy, clust_nucleation, &
        nucl_activation, nucl_kinetic
 #ifdef HAMMOZ
   USE mo_time_control, ONLY: delta_time
@@ -2200,6 +2205,8 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   REAL(dp), OPTIONAL :: pforest(kbdim)   ! forest fraction
   REAL(dp), OPTIONAL :: pout_dnuc(kbdim,klev,5)   ! nucleation diagnostics
 
+  REAL(dp):: PLSM(kbdim)                   ! casve: land-sea mask for clust            [0-1]
+  REAL(dp):: pmolecNH3(kbdim,klev)         ! [NH3(g)] [cm-3?]
   !
   ! Local variables:
   !
@@ -2212,12 +2219,16 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   REAL(dp):: zh2so4_cf0(kbdim,klev)      ! Initial gas phase H2SO4 concentration in the cloud-free portion of the grid box [molec. cm-3]
   REAL(dp):: zh2so4_cf1(kbdim,klev)      ! Final gas phase H2SO4 concentration in the cloud-free portion of the grid box [molec. cm-3]
   REAL(dp):: zsnrate(kbdim,klev)         ! H2SO4/H2O nucleation rate in the cloud-free portion of the grid box [cm-3 s-1]
+  REAL(dp):: znhrate(kbdim,klev)         ! CLUST NH3-H2SO4 nucleation rate [cm-3 s-1]
   REAL(dp):: zsns(kbdim,klev)            ! Number of H2SO4 molecules new particles from H2SO4/H2O nucleation
+  REAL(dp):: znhs_const                  ! Number of H2SO4 molecules new particles from CLUST H2SO4/NH3 nucl
   REAL(dp):: zonrate(kbdim,klev)         ! Organic aerosol nucleation rate in the cloud-free portion of the grid box [cm-3 s-1]
   REAL(dp):: zons(kbdim,klev)            ! Number of H2SO4 molecules new particles from organic nucleation
   
   REAL(dp):: znucrate                    ! Total nucleation (particle formation) rate
   REAL(dp):: zsnucloss                   ! Total H2SO4(g) loss due to nucleation
+  ! Clust nucl variables
+  !REAL(dp):: papp1_surf(kbdim)           ! Surface Pressure for clust nucl.
   ! Initialisations
   
   ztmst = time_step_len
@@ -2225,7 +2236,9 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   zqtmst = 1.0_dp/ztmst
   
   zeps = THRESHOLD
-  
+
+  znhs_const = 7.0_dp ! assumes the 1.1 nm product is a dry spherical particle with 7 H2SO4 molecules per particle 
+
   ! Relative humidity [%]:
   
   zrh(1:kproma,:) = 100.0_dp*prhp1(1:kproma,:)
@@ -2257,6 +2270,12 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
     zsnrate(1:kproma,:) = 0.0_dp
   END IF
   
+  ! NH3/H2SO4 nucleation (CLUST) Svenhag 2025
+
+  IF (nsnucl == 1) THEN
+      CALL clust_nucleation(kproma,kbdim,klev,ptp1,prhp1,zh2so4_cf0,pmolecNH3,pcs,PLSM,papp1,znhrate)
+  END IF
+
   ! Organic nucleation:
 #ifdef HAMMOZ  
   IF (nonucl == 1) THEN
@@ -2278,16 +2297,21 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
     zonrate(1:kproma,:) = 0.0_dp
   END If
 #endif  
+
   DO jk = 1, klev
     DO jl = 1, kproma
-      
+
+      IF (jk.eq.klev) THEN
+        write(1337,*)'NH3 rate= ', znhrate(jl,jk), ' Vehk rate= ', zsnrate(jl,jk), ' Org rate= ', zonrate(jl,jk), ' Org nr= ', zons(jl,jk), ' Vehk nr= ', zsns(jl,jk)
+      END IF      
+
       ! Total nucleation (particle formation) rate:
-      znucrate = zsnrate(jl,jk) + zonrate(jl,jk)
+      znucrate = zsnrate(jl,jk) + zonrate(jl,jk) + znhrate(jl,jk) ! Added new znhrate here
       
       IF (znucrate > zeps) THEN
         
         ! H2SO4(g) loss due to nucleation:
-        zsnucloss = zsns(jl,jk)*zsnrate(jl,jk) + zons(jl,jk)*zonrate(jl,jk)
+        zsnucloss = zsns(jl,jk)*zsnrate(jl,jk) + zons(jl,jk)*zonrate(jl,jk) + znhs_const*znhrate(jl,jk) 
         
         ! Calculate the gas phase concentration after nucleation:
         ! N(t)   =   N(0) - (zsnucloss  *  dt)/( 1  +   pcs *  dt)
@@ -2330,7 +2354,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
    + zsnrate(jl,jk) *1.E+06_dp
    pout_dnuc(jl,jk,4) =  &
    + zonrate(jl,jk)*1.E+06_dp
-   pout_dnuc(jl,jk,5) =  (zsnrate(jl,jk) &
+   pout_dnuc(jl,jk,5) =  (zsnrate(jl,jk) + znhrate(jl,jk) &
    + zonrate(jl,jk))*1.E+06_dp
 #endif
       END IF

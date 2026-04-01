@@ -371,6 +371,7 @@ REAL(KIND=JPRB) :: ZRE_LIQ(KLON,KLEV)! liquid effective radius
 REAL(KIND=JPRB) :: ZNACT_AS(KLON,KLEV),ZNACT_CS(KLON,KLEV),ZNACT_KS(KLON,KLEV) ! variables for modewise activated fraction calculations
 REAL(KIND=JPRB) :: ZFRAC_KS,ZFRAC_AS,ZFRAC_CS  ! variables for modewise activated fraction calculation
 REAL(KIND=JPRB) :: ZNACT_TOT  ! variables for modewise activated fraction calculation
+REAL(KIND=JPRB) :: pmolecNH3(KLON,KLEV)    !casve: for clust nucleation
 ! variables for HAM-M7 wet deposition
 REAL(KIND=JPRB) :: ZXTP1(KLON,KLEV,ntrac)  !updated tracer mass/number mixing ratio
 REAL(KIND=JPRB) :: ZXTP1C(KLON,KLEV,ntrac) !in-cloud tracer mass/number mixing ratio
@@ -609,6 +610,7 @@ ZCDNCACT(KIDIA:KFDIA,:) = 0._JPRB     !number of activated particles [m-3]
 ZCEN(KIDIA:KFDIA,:,:)   = 0._JPRB
 
 ZFRACN(KIDIA:KFDIA,:,:) = 0._JPRB !fraction of activated particles per mode
+pmolecNH3(KIDIA:KFDIA,:) = 0._JPRB !casve: for clust nucleation
 
 ZTENCIH(KIDIA:KFDIA,:,:) = 0._JPRB ! Tracer tendencies before sedimentation/dry deposition
 
@@ -848,6 +850,10 @@ END DO
 ZXTM1(KIDIA:KFDIA,1:KLEV,IDT_CDNC) = (1.0E6_JPRB*PGFL(KIDIA:KFDIA,1:KLEV,YCDNC%MP9_PH))/ZRHO(KIDIA:KFDIA,1:KLEV)
 ZXTM1(KIDIA:KFDIA,1:KLEV,IDT_ICNC) = (1.0E6_JPRB*PGFL(KIDIA:KFDIA,1:KLEV,YICNC%MP9_PH))/ZRHO(KIDIA:KFDIA,1:KLEV)
 
+!casve: init NH3 concentrations and convert from kg/kg to molec/cm3
+pmolecNH3(KIDIA:KFDIA,1:KLEV) = PCEN(KIDIA:KFDIA,1:KLEV,KCHEM(19)) * &
+     ZRHO(KIDIA:KFDIA,1:KLEV) * 6.022E23_JPRB / 1.7031E-2_JPRB * 1E-6_JPRB
+
 ! implementation of HAM-M7
 ZWND(KIDIA:KFDIA) = 0._JPRB
 DO JL=KIDIA,KFDIA
@@ -897,7 +903,7 @@ ENDDO
          & ZM6RP, ZM6DRY,             & !mean mode actual radius [m], dry radius for soluble modes [m] 
          & ZRHOP, ZWW,                & !mean mode particle density [kg m-3], aerosol water content for each mode [kg(water)-3(air)]
          & ZAP,   ZGRVOL,             & !cloud fraction, grid box volume (only for diagnostics)
-         & ZBLHIDX,  ZOUT3,PCVH, zout_dnuc)                !boundary layer top level, outputs, high vegetation
+         & ZBLHIDX,  ZOUT3,PCVH, zout_dnuc,PLSM,pmolecNH3)                !boundary layer top level, outputs, high vegetation
     
     CALL GSTATS(2501,1)
 

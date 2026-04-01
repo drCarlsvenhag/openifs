@@ -1,0 +1,42 @@
+ Dep Vars Count (depCount)
+           1
+ Var Names
+ nucl
+ Var Units
+ molecule/m^3
+ Indep Vars Count (dimCount)
+           5
+ Dims
+          17
+          17
+          17
+          17
+          17
+ Indep Vars Names
+ A
+ N
+ CS
+ T
+ IPR
+ Indep Vars Units
+ molecule/m^3
+ molecule/m^3
+ s^-1
+ K
+ ions/m^3/s
+ minVals,maxVals
+      0.11000000E+02      0.14000000E+02
+      0.12000000E+02      0.17500000E+02
+     -0.50000000E+01     -0.10000000E+01
+      0.18000000E+03      0.32000000E+03
+      0.50000000E+01      0.78000000E+01
+ isLog10
+ T
+ T
+ T
+ F
+ T
+ BinFile
+ ./lookup.ECEARTH_44444.bin
+ totalCount
+              1419857

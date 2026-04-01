@@ -40,7 +40,11 @@ MODULE mo_ham_m7_nucl
   
   USE mo_kind, ONLY: dp, JPRD
   USE mo_netcdf
-  
+    ! FOR LOOKUP TABLE:
+  use mo_kind_LT, only : rk 
+  use mo_serial_lookup, only : type_serial_lookup, serial_lookup_lookup => lookup , serial_lookup_init => init
+  use mo_utils_LT, only : getNewUnit
+
   IMPLICIT NONE
   
   ! Sulfate aerosol formation rates (cm-3 s-1) lookup table for the Kazil and
@@ -56,7 +60,43 @@ MODULE mo_ham_m7_nucl
       
   REAL(dp), PRIVATE, ALLOCATABLE :: pfr_table(:,:,:,:,:)
   
-!!  INCLUDE 'netcdf.inc'
+  !!  INCLUDE 'netcdf.inc'
+  real(JPRD), public :: d_form
+  
+  !! Lookup Table---------------- C.Svenhag, 2025
+  !real(kind=rk), allocatable,dimension(:) :: exp_lookfor,exp_interpVals
+  !integer, allocatable,dimension(:)  :: beyond_limits_policy
+  !type(type_serial_lookup)           :: exp_serial_lookup
+  !REAL(kind=rk)                      :: A_LT,N_LT,CS_LT,TempLT,IPR_LT ! all in SI units
+  !character (len = 500 )             :: exp_dir
+  !character (len = 500 )             :: exp_desc
+  !character (len = 500 )             :: exp_bin
+  !logical                            :: linear_log_intep
+  !real, public :: LTflag
+  !---IPR LT-------------------------------------------------C.Svenhag, 2022
+  !real :: yq(91, 203)  ! Ionization lookup table
+
+
+  !!----- New Lookup Table Locals ---------------------------------------!
+  real(kind=rk), allocatable :: exp_lookfor(:)
+  integer,    allocatable :: beyond_limits_policy(:)
+  type(type_serial_lookup) :: exp_serial_lookup
+
+  real(JPRD), allocatable :: JVals(:)
+  character(len=500) :: exp_dir, exp_desc, exp_bin
+  logical :: linear_log_intep
+  real(JPRD), public :: LTflag
+  real(JPRD) :: yq(91,203)
+                           !YQ(1,1):    Q for maglat = 0,  p = 5 mb 
+                           !YQ(91,203): Q for maglat = 90, p = 1015 mb  
+                           !YQ(L,K):    Q for maglat = L-1,p = K*5 mb
+  !-------------------------------------------------------! 
+
+  !--- LT init --C.Svenhag, 2022
+  namelist /interp/  exp_dir,exp_desc,exp_bin, linear_log_intep
+  public readionrate !read lookup table for IPR routine
+  !public prep !  
+  !---
   
 CONTAINS
 
@@ -313,6 +353,282 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
   
   END SUBROUTINE nucl_vehkamaeki
   
+  !===================== CLUST NH3-H2SO4 nucleation - Svenhag 2025 =============0==========================
+  SUBROUTINE clust_nucleation(kproma, kbdim, klev,        & ! ECHAM5 dimensions
+                              ptp1, psatrat, pmolecH2SO4, pmolecNH3, csso4_LT, lfrac, papp1, & !
+                              pxtrnucr)   ! nucleation rate, number of molecules in the critical cluster
+  USE YOMCT3             , ONLY : NSTEP  
+
+  !----------------------------------------------------
+
+  IMPLICIT NONE
+
+  !----------------------------------------------------
+  
+  INTEGER :: kproma, kbdim, klev
+  INTEGER :: jk, jl
+  
+  !----------------------------------------------------
+    
+  REAL(dp), intent(in) :: ptp1(kbdim,klev), psatrat(kbdim,klev)
+  REAL(dp), intent(in) :: pmolecH2SO4(kbdim,klev)       	! H2SO4
+  REAL(dp), intent(in) :: pmolecNH3(kbdim,klev)         	! NH3
+  REAL(dp), intent(in) :: csso4_LT(kbdim,klev)	        	! H2SO4 condensation sink
+  !REAL(dp), intent(in) :: papp1_surflfrac(kbdim,klev)   	! surface pressure
+  REAL(dp), intent(in) :: lfrac(kbdim,klev)			! land fraction for Rn222
+  REAL(dp), intent(in) :: papp1(kbdim,klev)			! pressure
+  REAL(dp), intent(out) :: pxtrnucr(kbdim,klev)			! nucleation rate
+
+  !----------------------------------------------------  
+  ! Local Variables
+  
+  INTEGER :: lmg,mba,ix,jx
+  REAL(JPRD)    :: xlat,xlon,maglat,xmaglat
+  REAL(JPRD)    :: latarray(90)
+  REAL(JPRD)    :: lonarray(120)
+  REAL(JPRD)    :: yqinsoil
+  REAL(JPRD)   :: IPR,IPR_GCR,IPR_SOIL
+  REAL(JPRD)   :: nlt_flag, cmtometr, SINK_LT             
+  
+  IF (NSTEP == 1) THEN    !NSTEP=NSTART does not work for restarts.
+      call prep()  	  !prep CLUST - only once
+      call readionrate()  !CALL IPR lookuptable to load
+  ENDIF
+
+  ! ----- LT for nuclrate ------ !
+  cmtometr = 1.E6_JPRD  ! cm3 to m3 conv !
+  ! ----- LT for IPR ------ !
+  DO jk=1, klev
+    DO jl=1,kproma
+      !xlat = floor(jl/120.1_JPRD)+1._JPRD  !extract the xlat= 1, 2 or 3, and add the + j1 (here: jj) from chemistry in CALL geo2maglat below
+      !xlon = jl-((xlat-1._JPRD)*120._JPRD) 	
+      !CALL geo2maglat(latarray(int(xlat)+jj),lonarray(int(xlon)),xmaglat) !find lat/lon from oifs
+
+      CALL geo2maglat(45._JPRD,0._JPRD,xmaglat) !TEST latlon
+      maglat= abs(xmaglat) !  magnetic latitude in degree
+      lmg = int(maglat)
+      mba = MIN(203, int((papp1(jl,jk)/1.e2_JPRD)/5._JPRD + 0.5_JPRD)) !can max be 203 (SMB) , Convert papp1 -> Pa to mbar
+      IPR_GCR = yq(lmg,mba)*1.e6_JPRD  ! GCR ionization rate from the lookup table convert to [m-3 s-1]
+      ! Soild Radiation of Radon 
+      if (papp1(jl,jk) <= papp1(jl,1)) then ! Safety check
+        call ionsoil(papp1(jl,jk)/1.e2_JPRD,papp1(jl,1)/1.e2_JPRD,yqinsoil)
+        IPR_SOIL = yqinsoil*lfrac(jl,jk)*1.e6_JPRD
+      else
+        IPR_SOIL = 0.0_JPRD
+      end if
+      IPR = IPR_GCR  + IPR_SOIL  !Final IPR: GCR + soil [m-3 s-1]
+      ! IPR End !
+
+          !----Examples for CLUST input: ----!
+          !A_LT   = 1.d14           
+          !N_LT   = 3.16227d17                 
+          !CS_LT  = 3.16227d-003     
+          !TempLT   = 320 
+	  !IPR = 2.e6    
+          !CALL interpolate(A_LT,N_LT,CS_LT,TempLT,IPR,JVals)
+	  ! Example End
+
+      call interpolate(pmolecH2SO4(jl,jk)*cmtometr, pmolecNH3(jl,jk)*cmtometr, &
+                   csso4_LT(jl,jk), ptp1(jl,jk), IPR, JVals)
+
+      pxtrnucr(jl,jk) = JVals(1) / cmtometr  ! give final nucl rate in #/cm3s
+
+      IF (jk.eq.klev) THEN
+        write(7331,*)'IPR= ', IPR, ' IPR_GCR= ', IPR_GCR, ' IPR_SOIL= ', IPR_SOIL, ' NH3= ', pmolecNH3, ' csso4_LT(jl,jk)=', csso4_LT(jl,jk)
+      END IF  
+
+    END DO
+  END DO
+
+  END SUBROUTINE clust_nucleation
+
+  ! ------ routines for calling Clust nucl ------- !
+  subroutine interpolate(A_LT,N_LT,CS_LT,TempLT,IPR_LT,interpVals)
+
+    implicit none
+
+    real(JPRD), intent(in)              :: A_LT, N_LT, CS_LT, TempLT, IPR_LT
+    real(JPRD), allocatable, intent(out):: interpVals(:)
+
+    real(kind=rk), allocatable          :: interpVals_rk(:)
+
+    if (.not. allocated(exp_lookfor)) then
+       allocate(exp_lookfor(5))
+    end if
+    if (.not. allocated(beyond_limits_policy)) then
+       allocate(beyond_limits_policy(5))
+    end if
+
+    exp_lookfor = (/ real(A_LT,kind=rk),    &
+                     real(N_LT,kind=rk),    &
+                     real(CS_LT,kind=rk),   &
+                     real(TempLT,kind=rk),  &
+                     real(IPR_LT,kind=rk) /)
+
+    beyond_limits_policy = (/1,1,0,0,0/)
+
+    call serial_lookup_lookup(exp_serial_lookup, exp_lookfor, interpVals_rk, &
+                              beyond_limits_policy)
+
+    if (linear_log_intep) then
+       where(interpVals_rk == 0._rk)
+          interpVals_rk = 0._rk
+       elsewhere
+          interpVals_rk = 10._rk**interpVals_rk
+       end where
+    end if
+
+    if (.not. allocated(interpVals)) allocate(interpVals(size(interpVals_rk)))
+    interpVals = real(interpVals_rk, kind=JPRD)
+
+  end subroutine interpolate
+
+  subroutine prep()
+    implicit none 
+
+    integer :: u
+    call getNewUnit(u)
+    open(unit=u, file = "/perm/ecme1723/clust_openifs-48r1/openifs-48r1/ifs-source/arpifs/m7/module/namelist.nml", status='old')
+	    
+    rewind(u)
+    read(u, nml=interp) 
+    close(u)
+       
+    call serial_lookup_init(trim(exp_dir)//"/"//trim(exp_desc), &
+         & trim(exp_dir)//"/"//trim(exp_bin),exp_serial_lookup)
+	       
+		
+    if (linear_log_intep) then 
+       exp_serial_lookup%table_lookup%tbl = dlog10(exp_serial_lookup%table_lookup%tbl)
+    end if 
+
+	
+   !allocate(exp_lookfor(exp_serial_lookup%table_lookup%dimsCount))
+		
+  end subroutine prep
+
+  subroutine readionrate()
+  !
+  ! Read pre-calculated GCR ionization rate lookup table
+  ! The lookup table is generated based on the scheme given in
+  ! Usoskin and Kovaltsov (2006).
+  !
+
+      !use units,           only: getunit, freeunit
+   
+      integer   :: lxx, kxx, kp
+      integer   :: funit
+
+      !ypath = trim(DATA_DIR_1x1)//'/APM_201011/'
+      call getNewUnit(funit)
+      open(unit=funit, file = "/home/username/ec-earth3.3.4/sources/tm5mp/proj/cb05/YIONRATE.txt", status='old')
+      rewind(funit)
+      read(funit,*)   ! first line is magnetic latitude in degree
+      do kxx=1,203      ! KP is pressure in mb, YQ in ion-pairs/cm3s
+         read(funit,100)kp,(yq(lxx,kxx),lxx=1,91)
+      enddo
+      
+      100  format(I5,91F6.2)
+      close(funit)
+      !call freeunit(funit)
+      
+  end subroutine readionrate
+
+  subroutine geo2maglat(lat0,lon0,maglat)
+  !******************************************************************************
+  !  Subroutine GEO2MAGLAT finds magnetic latitude from geo latitude and
+  !  longitude (Fangqun Yu, SUNY-Albany)
+  !
+  ! Input: latitude and longitude in degree
+  ! Output: magnetic latitude in degree
+
+       real(JPRD), intent(in)  :: lat0, lon0
+       real(JPRD), intent(out) :: maglat
+       real(JPRD) :: yz, yp, yx, yy, lat, lon, pi, yd2r, ygla, yglo
+       real(JPRD) :: az, ap, ax, ay, dot, theta
+
+       pi   = 3.1415926_JPRD
+       yd2r = pi / 180._JPRD
+
+       ygla = 80._JPRD  * yd2r
+       yglo = -110._JPRD * yd2r
+
+       lat = lat0 * yd2r
+       lon = lon0 * yd2r
+
+       yz = sin(ygla)
+       yp = cos(ygla)
+       yx = yp * cos(yglo)
+       yy = yp * sin(yglo)
+       
+       az = sin(lat)
+       ap = cos(lat)
+       ax = ap * cos(lon)
+       ay = ap * sin(lon)
+       dot = ax*yx + ay*yy + az*yz
+       theta = acos(dot)
+
+       maglat = (pi/2.-theta)/yd2r
+       
+  end subroutine geo2maglat
+
+  subroutine ionsoil(ypr,ypsurf,yqsoil)
+  !******************************************************************************
+  ! Calculate ionization rate (ion-pairs/cm3s) due to Gama rays, Radon (over land)
+  ! Fangqun Yu, SUNY-Albany
+
+      integer, parameter :: maxh = 21
+      integer            :: ihh, kkh
+
+      real(JPRD), intent(in)  :: ypr, ypsurf
+      real(JPRD), intent(out) :: yqsoil
+      real(JPRD)              :: xh0, xh, yqgama, yqradon, xhsurf
+      real(JPRD)              :: yh(maxh), qgama(maxh), qradon(maxh)
+
+  !  yh(k) in km
+      data (yh(kkh),kkh=1,21)/0.0_JPRD,0.1_JPRD,0.2_JPRD,0.3_JPRD,0.4_JPRD, &
+                              0.5_JPRD,0.6_JPRD,0.7_JPRD,0.8_JPRD,0.9_JPRD, &
+                              1.0_JPRD,2.0_JPRD,3.0_JPRD,4.0_JPRD,5.0_JPRD, &
+                              6.0_JPRD,7.0_JPRD,8.0_JPRD,9.0_JPRD,10.0_JPRD, &
+                              15.0_JPRD/
+
+      data (qgama(kkh),kkh=1,21) / &
+           4.5_JPRD, 1.25_JPRD, 0.21_JPRD, 0.0_JPRD, 0.0_JPRD, &
+           0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD,  &
+           0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD,  &
+           0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD,  &
+           0.0_JPRD /
+
+      data (qradon(kkh),kkh=1,21) / &
+           3.5_JPRD, 3.24_JPRD, 3.0_JPRD, 2.65_JPRD, 2.43_JPRD, &
+           2.19_JPRD, 1.84_JPRD, 1.36_JPRD, 0.97_JPRD, 0.74_JPRD, &
+           0.56_JPRD, 0.13_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, &
+           0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, 0.0_JPRD, &
+           0.0_JPRD /
+
+  ! Get altitude (km) from pressure (YPR in mb) based on standard atmosphere
+
+      xh0    = 44.3308_JPRD - 4.94654_JPRD*(100._JPRD*ypr   )**0.190264_JPRD
+      xhsurf = 44.3308_JPRD - 4.94654_JPRD*(100._JPRD*ypsurf)**0.190264_JPRD  
+      xh = xh0 - xhsurf
+
+      if(xh.lt.5) then   ! over land, no gama and radon above 5 km
+         if(xh.lt.1) then
+            ihh = int(xh*10.)+1
+         else
+            ihh = 10.+int(xh)
+         endif
+
+         ihh=min(ihh,20)
+         ihh=max(ihh,1)
+         yqgama=qgama(ihh)+(xh-yh(ihh))*(qgama(ihh+1)-qgama(ihh))
+         yqradon=qradon(ihh)+(xh-yh(ihh))*(qradon(ihh+1)-qradon(ihh))
+         yqsoil = yqgama + yqradon
+      else 
+         yqsoil = 0.
+      endif
+  end subroutine ionsoil
+  !------------------------------------------------------------------------------
   !=============================================================================
   
   SUBROUTINE nucl_kazil_lovejoy(kproma,kbdim,klev, &
