@@ -1,8 +1,0 @@
-&interp
-
-exp_dir  ='/perm/ecme1723/clust_openifs-48r1/openifs-48r1/ifs-source/arpifs/m7/clust_table/data_LT/DLNPO/genpv3-ECEARTH_44444/'
-exp_desc = 'lookup.ECEARTH2_44444.desc'
-exp_bin  = 'lookup.ECEARTH2_44444.bin'
-linear_log_intep = .true.
-/
-

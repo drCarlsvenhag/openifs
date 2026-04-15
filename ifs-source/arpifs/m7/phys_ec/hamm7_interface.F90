@@ -427,7 +427,7 @@ REAL(KIND=JPRB) :: ZSNFREE, ZDRYLAND ! snow-free land and dry snow-free land fra
 REAL(KIND=JPRB) :: ZCDNL(KLON), ZCDNW(KLON) !ustar (in not used variable), aerodynamic resis. on surface (in not used variable)
 REAL(KIND=JPRB) :: ZXTMD1(KLON,KLEV,NTRAC) !tracer mixing ratios for HAM drydep (updated with tend)
 ! output diagnostics
-INTEGER, PARAMETER :: N_NUC_DIAG=5
+INTEGER, PARAMETER :: N_NUC_DIAG=6
 REAL(KIND=JPRB) :: ZOUT3(KLON,KLEV,2*(NAEROCOMP+NCLASS)), ZOUT_DNUC(KLON,KLEV,N_NUC_DIAG)  
 !UNUSED  REAL(KIND=JPRB) :: SEDOUT(KLON,KLEV,KTRAC)   ! changed ntrack to ktrac (RCHG)
 !UNUSED  REAL(KIND=JPRB) :: DDEPOUT(KLON,KLEV,KTRAC)
@@ -903,7 +903,7 @@ ENDDO
          & ZM6RP, ZM6DRY,             & !mean mode actual radius [m], dry radius for soluble modes [m] 
          & ZRHOP, ZWW,                & !mean mode particle density [kg m-3], aerosol water content for each mode [kg(water)-3(air)]
          & ZAP,   ZGRVOL,             & !cloud fraction, grid box volume (only for diagnostics)
-         & ZBLHIDX,  ZOUT3,PCVH, zout_dnuc,PLSM,pmolecNH3)                !boundary layer top level, outputs, high vegetation
+         & ZBLHIDX,  ZOUT3,PCVH, zout_dnuc,PLSM,pmolecNH3,PGELAM,PGELAT)                !boundary layer top level, outputs, high vegetation
     
     CALL GSTATS(2501,1)
 
@@ -2087,7 +2087,7 @@ IF(.NOT.LIFSMIN  .AND. .NOT.LIFSTRAJ) THEN
   PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(24)%MP) = ZOUT_dnuc(KIDIA:KFDIA,1:KLEV,3)  ! original #/s  from H2SO4/H2O nucleatiom
   PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(25)%MP) = ZOUT_dnuc(KIDIA:KFDIA,1:KLEV,4)  ! original #/s from organic nucleatiom
   PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(26)%MP) = ZOUT_dnuc(KIDIA:KFDIA,1:KLEV,5)  ! original #/s sum from organic and vehkamäki nucleation schemes
-
+  PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(30)%MP) = ZOUT_dnuc(KIDIA:KFDIA,1:KLEV,6)  ! original #/s from clust nucleation scheme (NH3-H2SO4 lookup table)
   !** YAEROUT(27) : M7 GAS MIXING RATIOS at SURFACE
 
   DO JN=1,SUBM_NGASSPEC

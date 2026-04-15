@@ -169,7 +169,7 @@ SUBROUTINE m7(kproma, kbdim,   klev, krow, &
               pm6rp,  pm6dry,  prhop, pww, &
               pipr,   paclc,               &
               pdz,    pgrvol, ppbl,        &
-              zout3, pforest, PLSM, pout_dnuc, pmolecNH3)
+              zout3, pforest, PLSM, pout_dnuc, pmolecNH3,PGELAM,PGELAT)
   !
   ! Authors:
   ! ---------
@@ -287,7 +287,7 @@ SUBROUTINE m7(kproma, kbdim,   klev, krow, &
              pgrvol(kbdim,klev),         & ! grid box volume for diagnostics [m-3]
              ppbl(kbdim)                   ! Planetary boundary layer top level
 REAL(dp), OPTIONAL :: pforest    (kbdim)   ! forest fraction
-REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,5)
+REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,6)
 
   !
   ! Local variables:
@@ -305,7 +305,7 @@ REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,5)
   REAL(dp)::   zout3(kbdim,klev,2*(naerocomp+nclass))
 
   REAL(dp):: PLSM(kbdim)                       ! casve: land-sea mask for clust            [0-1]
-
+  REAL(dp) :: PGELAM(kbdim), PGELAT(kbdim)     !LAT & LON [radians]
 
   INTEGER::jn,jclass
   !--- 0) Initialisations ------------------------------------------------------
@@ -427,7 +427,7 @@ REAL(dp), OPTIONAL ::   pout_dnuc(kbdim,klev,5)
   IF (nsnucl+nonucl.gt.0) CALL m7_nuck(kproma,  kbdim,  klev,   krow,          &
                                        papp1,   ptp1,   prhp1,  paclc,   pipr, &
                                        pso4g,   zcs,    zanew,  za4delt, pdz, ppbl, &
-                                       pforest, PLSM, pout_dnuc, pmolecNH3)
+                                       pforest, PLSM, pout_dnuc, pmolecNH3,PGELAM,PGELAT)
 #ifdef HAMMOZ
   !>>dod timers
   IF (ltimer) THEN
@@ -2110,7 +2110,7 @@ END SUBROUTINE m7_prod_cond
 SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
                    papp1,   ptp1,   prhp1,  paclc,   pipr, &
                    ph2so4,  pcs,    panew,  pa4delt, pdz,  &
-                   ppbl, pforest, PLSM, pout_dnuc, pmolecNH3)
+                   ppbl, pforest, PLSM, pout_dnuc, pmolecNH3,PGELAM,PGELAT)
   ! 
   ! Authors:
   ! --------
@@ -2203,10 +2203,11 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   REAL(dp):: ppbl(kbdim)                 ! Planetary boundary layer top level
 
   REAL(dp), OPTIONAL :: pforest(kbdim)   ! forest fraction
-  REAL(dp), OPTIONAL :: pout_dnuc(kbdim,klev,5)   ! nucleation diagnostics
+  REAL(dp), OPTIONAL :: pout_dnuc(kbdim,klev,6)   ! nucleation diagnostics
 
   REAL(dp):: PLSM(kbdim)                   ! casve: land-sea mask for clust            [0-1]
   REAL(dp):: pmolecNH3(kbdim,klev)         ! [NH3(g)] [cm-3?]
+  REAL(dp) :: PGELAM(kbdim), PGELAT(kbdim)     !LAT & LON [radians]
   !
   ! Local variables:
   !
@@ -2237,7 +2238,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   
   zeps = THRESHOLD
 
-  znhs_const = 7.0_dp ! assumes the 1.1 nm product is a dry spherical particle with 7 H2SO4 molecules per particle 
+  znhs_const = 7.0_dp              !casve: assumes the 1.1 nm product is a dry spherical particle with 7 H2SO4 molecules per particle 
 
   ! Relative humidity [%]:
   
@@ -2273,7 +2274,9 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   ! NH3/H2SO4 nucleation (CLUST) Svenhag 2025
 
   IF (nsnucl == 1) THEN
-      CALL clust_nucleation(kproma,kbdim,klev,ptp1,prhp1,zh2so4_cf0,pmolecNH3,pcs,PLSM,papp1,znhrate)
+      CALL clust_nucleation(kproma,kbdim,klev,ptp1,prhp1,zh2so4_cf0,pmolecNH3,pcs,PLSM,papp1,PGELAM,PGELAT,znhrate)
+  ELSE
+      znhrate(1:kproma,:) = 0.0_dp
   END IF
 
   ! Organic nucleation:
@@ -2288,7 +2291,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   END IF
 #else
    ! when not in HAMMOZ forest fraction as parameter (pforest) and not module variable
-   IF (nonucl == 1) THEN
+  IF (nonucl == 1) THEN
     CALL nucl_activation(kproma,kbdim,klev,zh2so4_cf0,pforest(1:kproma),ppbl,zonrate,zons)
   ELSEIF (nonucl == 2) THEN
     CALL nucl_kinetic(kproma,kbdim,klev,zh2so4_cf0,pforest(1:kproma),ppbl,zonrate,zons)
@@ -2301,9 +2304,9 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   DO jk = 1, klev
     DO jl = 1, kproma
 
-      IF (jk.eq.klev) THEN
-        write(1337,*)'NH3 rate= ', znhrate(jl,jk), ' Vehk rate= ', zsnrate(jl,jk), ' Org rate= ', zonrate(jl,jk), ' Org nr= ', zons(jl,jk), ' Vehk nr= ', zsns(jl,jk)
-      END IF      
+      !IF (jk .eq. klev .and. jl .eq. kproma) THEN
+        !write(1337,*)'NH3 rate= ', znhrate(jl,jk), ' Vehk rate= ', zsnrate(jl,jk), ' Org rate= ', zonrate(jl,jk), ' Org nr= ', zons(jl,jk), ' Vehk nr= ', zsns(jl,jk)
+      !END IF      
 
       ! Total nucleation (particle formation) rate:
       znucrate = zsnrate(jl,jk) + zonrate(jl,jk) + znhrate(jl,jk) ! Added new znhrate here
@@ -2355,7 +2358,8 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
    pout_dnuc(jl,jk,4) =  &
    + zonrate(jl,jk)*1.E+06_dp
    pout_dnuc(jl,jk,5) =  (zsnrate(jl,jk) + znhrate(jl,jk) &
-   + zonrate(jl,jk))*1.E+06_dp
+   + zonrate(jl,jk))*1.E+06_dp 
+   pout_dnuc(jl,jk,6) =  znhrate(jl,jk)*1.E+06_dp  
 #endif
       END IF
     

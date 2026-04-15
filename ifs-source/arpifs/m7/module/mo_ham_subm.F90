@@ -59,7 +59,7 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
                         pxtm1,  pxtte,                    &
                         pm6rp,  pm6dry, prhop,  pww,                    &
                         paclc,  pgrvolm1, ppbl, zout3, &
-                        pforest,pout_dnuc, PLSM, pmolecNH3)
+                        pforest,pout_dnuc, PLSM, pmolecNH3,PGELAM,PGELAT)
   !
   ! Authors:
   ! --------
@@ -154,7 +154,7 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
   REAL(dp)  :: pgrvolm1(kbdim,klev)       ! grid box volume [m3]
   REAL(dp)  :: ppbl    (kbdim)            ! Planetary boundary layer top level
   REAL(dp), OPTIONAL :: pforest(kbdim)    ! forest fraction
-  REAL(dp), OPTIONAL :: pout_dnuc(kbdim,klev,4)
+  REAL(dp), OPTIONAL :: pout_dnuc(kbdim,klev,6)
 
   REAL(dp)  :: pm6rp(kbdim,klev,nclass),     & ! mean mode actual radius (wet for soluble and dry for insoluble modes) [m]
                         pm6dry(kbdim,klev,nsol),      & ! dry radius for soluble modes [m]
@@ -163,6 +163,7 @@ SUBROUTINE ham_subm_interface(kproma, kbdim, klev, krow, ktrac, &
 
   REAL(dp) :: PLSM(kbdim)                      !casve: land fraction for clust
   REAL(dp):: pmolecNH3(kbdim,klev)             ![NH3(g)] [cm-3?]
+  REAL(dp) :: PGELAM(kbdim), PGELAT(kbdim)     !LAT & LON [radians]
   !
   ! Streams and stream elements:
   !
@@ -493,7 +494,7 @@ INTEGER:: KIDIA
              zm6rp,   zm6dry,  zrhop,   zww,  &  ! Aerosol properties
              zipr,    paclc,                  &  ! Ionization rate, cloud cover
              zdz,     pgrvolm1,               &  ! Layer thickness, grid box volume 
-             ppbl,    zout3,   pforest, PLSM, pout_dnuc, pmolecNH3 ) ! Planetary boundary layer top level, zout, forest fraction
+             ppbl,    zout3,   pforest, PLSM, pout_dnuc, pmolecNH3,PGELAM,PGELAT) ! Planetary boundary layer top level, zout, forest fraction
 
 
 #ifdef HAMMOZ

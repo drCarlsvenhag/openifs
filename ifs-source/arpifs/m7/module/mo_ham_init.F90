@@ -1083,6 +1083,8 @@ MODULE mo_ham_init
     USE mo_param_switches, ONLY: lcdnc_progn
     USE mo_ham, ONLY: nwetdep
 !<<SF #390
+    USE mo_ham_m7ctl,        ONLY: nsnucl   !casve: for lookup-table
+    USE mo_ham_m7_nucl,       ONLY: ham_m7_nucl_lookup_init !casve: for lookup-table
 
     IMPLICIT NONE
 
@@ -1109,7 +1111,11 @@ MODULE mo_ham_init
 !#ifdef HAMMOZ
     ! This is needed only if nseasalt=8 in OIFS
     CALL start_emi_seasalt
- 
+
+    IF (nsnucl==1) THEN
+       CALL ham_m7_nucl_lookup_init() !casve clust_nucleation scheme
+    ENDIF
+
     !<<dod
 !#endif
     
@@ -1144,7 +1150,7 @@ MODULE mo_ham_init
                                  lnucl_stat
 #ifdef HAMMOZ
   USE mo_ham_gcrion,       ONLY: gcr_initialize
-  USE mo_ham_m7_nucl,      ONLY: ham_nucl_initialize
+  USE mo_ham_m7_nucl,      ONLY: ham_nucl_initializ
   USE mo_ham_m7_nucl_diag, ONLY: ham_nucl_diag_initialize
 #endif
   CALL new_stream_ham (nclass)     !>>dod<<
@@ -1171,7 +1177,7 @@ MODULE mo_ham_init
     USE mo_ham_dust,         ONLY: bgc_dust_cleanup
     USE mo_ham_m7ctl,        ONLY: nsnucl, nonucl, lnucl_stat, nwater
     USE mo_ham_gcrion,       ONLY: gcr_cleanup
-    USE mo_ham_m7_nucl,      ONLY: ham_nucl_cleanup
+    USE mo_ham_m7_nucl,      ONLY: ham_nucl_cleanup, ham_m7_nucl_lookup_finalize
     USE mo_ham_m7_nucl_diag, ONLY: ham_nucl_diag_cleanup
     USE mo_ham_kappa,        ONLY: term_kappa
 
@@ -1180,6 +1186,7 @@ MODULE mo_ham_init
     IF (nham_subm == HAM_M7) THEN
        IF (nwater == 1) CALL term_kappa
        IF (nsnucl+nonucl.gt.0) CALL ham_nucl_cleanup
+       IF (nsnucl==1)          CALL ham_m7_nucl_lookup_finalize()
        IF (lnucl_stat)         CALL ham_nucl_diag_cleanup
     ENDIF
     IF (naerorad>0)         CALL ham_rad_mem_cleanup

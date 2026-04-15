@@ -1,9 +1,0 @@
-
-&interp
-
-exp_dir  ='/home/x_casve/M7ECE3.3.4/sources/tm5mp/proj/cb05/data/genpv3-ECEARTH_44444/'
-exp_desc = 'lookup.ECEARTH_44444.desc'
-exp_bin  = 'lookup.ECEARTH_44444.bin'
-linear_log_intep = .true.
-/
-
