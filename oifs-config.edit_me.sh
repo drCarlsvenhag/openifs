@@ -21,8 +21,8 @@
 #
 #--- set machine specific settings -----------------------------
 
-export OIFS_HOST="local"
-export OIFS_PLATFORM="local"
+export OIFS_HOST="ecmwf"
+export OIFS_PLATFORM="hpc2020"
 
 #--- if OIFS_DEBUGGER is set, oifs-run can use it to activate debugger ---------
 export OIFS_DEBUGGER="DDT"
@@ -34,7 +34,7 @@ export OIFS_CLIMATE="climate.v020"
 
 #---Base code assumes openifs and openifs-expt are installed
 #---in $HOME. Either these can be changed by the user------------
-export OIFS_HOME="${HOME}/openifs"
+export OIFS_HOME="/perm/ecme1723/openifs"
 
 #---Central location for non-openifs bundle source code, which
 #---is required for the build and run. This only needs to be set
@@ -43,8 +43,8 @@ export OIFS_CENTRAL_SRC="${HOME}/openifs-bundle-src"
 
 #---It is recommended that the openifs-expt and oifs_data dir
 #---exist in a location designed for permanent storage-----------
-export OIFS_EXPT="${HOME}/openifs-expt"
-export OIFS_DATA_DIR="${OIFS_HOME}/openifs-data"
+export OIFS_EXPT="/scratch/ecme1723/ifs-exp"
+export OIFS_DATA_DIR="/perm/openifs/oifs_data/48r1"
 
 #---Set the path for the arch directory. Depending on system,i.e.,
 #---all libs are installed on the sytem, this is not required,
