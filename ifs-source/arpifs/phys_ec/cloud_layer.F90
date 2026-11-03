@@ -16,7 +16,7 @@ SUBROUTINE CLOUD_LAYER( &
  ! Input/Output quantities
   & AUXL, FLUX, PDIAG, FSD, PSNOWACL, &
  ! Output tendencies
-  & TENDENCY_LOC)
+  & TENDENCY_LOC, PGFL, LDHELMOS_HAM)
 
 !**** *CLOUD_LAYER* - Layer routine calling cloud scheme
 
@@ -92,6 +92,7 @@ USE YOMPHYDER          , ONLY : DIMENSION_TYPE, STATE_TYPE, AUX_TYPE, PERTURB_TY
  &                              SURF_AND_MORE_TYPE, AUX_DIAG_TYPE
 USE YOM_YGFL           , ONLY : TYPE_GFLD
 USE YOMPHY2            , ONLY : TPHY2
+USE YOMCT3             , ONLY : NSTEP
 
 !-----------------------------------------------------------------------
 
@@ -123,9 +124,13 @@ TYPE (FLUX_TYPE)               , INTENT(INOUT) :: FLUX
 TYPE (AUX_DIAG_TYPE)           , INTENT(INOUT) :: PDIAG
 TYPE (VARIABLE_3D)             , INTENT(INOUT) :: FSD
 TYPE (STATE_TYPE)              , INTENT(INOUT) :: TENDENCY_LOC
+! INP-only coupling: aerosol buffer from the preceding HAM physics call.
+REAL(KIND=JPRB), INTENT(INOUT) :: PGFL(KDIM%KLON,KDIM%KLEV,YGFL%NDIM)
+LOGICAL, INTENT(IN) :: LDHELMOS_HAM
 REAL(KIND=JPRB)                , INTENT(INOUT) :: PSNOWACL(KDIM%KLON,KDIM%KLEV) ! accretion rate of snow with cloud droplets
 !-----------------------------------------------------------------------
 INTEGER(KIND=JPIM) :: JRF, JL, JK
+REAL(KIND=JPRB) :: ZHELMOS_AER(KDIM%KLON,KDIM%KLEV), ZHELMOS_DIAG(KDIM%KLON,KDIM%KLEV,4)
 REAL(KIND=JPRB)    :: ZGP2DSPP(KDIM%KLON, YDSPP_CONFIG%SM%NRFTOTAL)  !SPP pattern
 REAL(KIND=JPRB)    :: ZFSD(KDIM%KLON,KDIM%KLEV)
 
@@ -157,6 +162,19 @@ ENDDO
 !-->eehol: add CDNC from PGFL field
 
    
+! A timestamp prevents uninitialized, stale or absent buffers acting as zero aerosol.
+! Standard concentration is held from the previous HAM call; cloud T/P are current.
+ZHELMOS_AER(:,:)=-1._JPRB
+IF (LDHELMOS_HAM .AND. NSTEP > 0 .AND. SIZE(YGFL%YAEROUT) >= 34) THEN
+  IF (YGFL%YAEROUT(33)%MP > 0 .AND. YGFL%YAEROUT(34)%MP > 0) THEN
+    DO JK=1,KDIM%KLEV
+      DO JL=KDIM%KIDIA,KDIM%KFDIA
+        IF (PGFL(JL,JK,YGFL%YAEROUT(34)%MP) == REAL(NSTEP,KIND=JPRB)) &
+          & ZHELMOS_AER(JL,JK)=PGFL(JL,JK,YGFL%YAEROUT(33)%MP)
+      END DO
+    END DO
+  END IF
+END IF
 ZFSD(:,:)=0.0_JPRB
 
 ! ------------------------------------------------------------------------------
@@ -193,7 +211,27 @@ CALL CLOUDSC &
   & FLUX%PFSQRF,   FLUX%PFSQSF ,  FLUX%PFCQRNG,  FLUX%PFCQSNG,&
   & FLUX%PFSQLTUR, FLUX%PFSQITUR , &
   & FLUX%PFPLSL,   FLUX%PFPLSN,   FLUX%PFHPSL,   FLUX%PFHPSN,&
-  & PSURF%PSD_XA,  KDIM%KFLDX,    PSNOWACL)
+  & PSURF%PSD_XA,  KDIM%KFLDX,    PSNOWACL, ZHELMOS_AER, ZHELMOS_DIAG)
+
+! 31: raw Gao INP [ambient cm-3]; 32: status (-1 unavailable, module codes 0:4).
+! 35: selected nuclei [ambient m-3], -1 outside the mixed-phase calculation.
+! 36: Gao actually used (1), otherwise 0. YICNC is not a primary-INP diagnostic.
+IF (LDHELMOS_HAM .AND. SIZE(YGFL%YAEROUT) >= 36) THEN
+  DO JRF=1,4
+    SELECT CASE (JRF)
+    CASE (1)
+      JK=31
+    CASE (2)
+      JK=32
+    CASE (3)
+      JK=35
+    CASE (4)
+      JK=36
+    END SELECT
+    IF (YGFL%YAEROUT(JK)%MP > 0) PGFL(KDIM%KIDIA:KDIM%KFDIA,:,YGFL%YAEROUT(JK)%MP) = &
+      & ZHELMOS_DIAG(KDIM%KIDIA:KDIM%KFDIA,:,JRF)
+  END DO
+END IF
 
 IF(YDEPHY%LRAD_CLOUD_INHOMOG) THEN
   DO JK=1,KDIM%KLEV

@@ -1355,7 +1355,8 @@ ELSEIF( LEPCLD ) THEN
    &               KDIM,LLSLPHY, PAUX, PPERT, STATE_T0, &
    &               TENDENCY_CML, TENDENCY_DYN, TENDENCY_VDF, &
    &               PRAD, PSURF, LLKEYS, AUXL, FLUX, PDIAG, &
-   &               YDVARS%FSD, ZSNOWACL, TENDENCY_LOC)
+   &               YDVARS%FSD, ZSNOWACL, TENDENCY_LOC, PGFL, &
+   &               TRIM(YDMODEL%YRML_CHEM%YRCOMPO%AERO_SCHEME) == 'hamm7')
 
 ELSE
 

@@ -65,6 +65,7 @@ USE YOMLUN     , ONLY : NULNAM, NULOUT
 USE YOMRIP0    , ONLY : NINDAT, NSSSSS
 USE YOEAERATM  , ONLY : TYPE_AERO_DESC, NMAXTAER
 USE MO_HAM_RAD_DATA, ONLY : LAODCOMP_AMBIENT ! M7: ambient (CMIP/AeroCom) component AODs (default .TRUE.)
+USE MO_ICNC_HELMOS, ONLY : LGAO_INP_REPLACE
 
 
 
@@ -84,6 +85,7 @@ CHARACTER(LEN=45) :: CLAERWND(0:3)
 CHARACTER(LEN=100) :: CFMT
 
 REAL(KIND=JPHOOK) :: ZHOOK_HANDLE
+LOGICAL :: INP_GAO
 !     ----------------------------------------------------------------
 
 #include "posnam.intfb.h"
@@ -654,6 +656,8 @@ CLAERWND(3) = 'WIND GUST AS PREDICTORS FOR SS AND DU        '
 !                 -----------------------------------------------
 
 
+! Default to Meyers when the optional Gao namelist switch is omitted.
+INP_GAO = .FALSE.
 IF(NAERO > 0) THEN
  CALL POSNAM(NULNAM,'NAEAER')
  READ (NULNAM,NAEAER)
@@ -662,6 +666,9 @@ IF(NAERO > 0) THEN
    READ (NULNAM,NAEVOL)
  ENDIF
 ENDIF
+
+LGAO_INP_REPLACE = INP_GAO
+WRITE(UNIT=NULOUT,FMT='(" NAEAER INP_GAO = ",L1)') INP_GAO
 
 
 

@@ -40,7 +40,7 @@ SUBROUTINE CLOUDSC &
  & PFSQRF,   PFSQSF ,  PFCQRNG,  PFCQSNG, &
  & PFSQLTUR, PFSQITUR , &
  & PFPLSL,   PFPLSN,   PFHPSL,   PFHPSN, &
- & PEXTRA,   KFLDX,    PSNOWACL)
+ & PEXTRA,   KFLDX,    PSNOWACL, PHELMOS_AER, PHELMOS_DIAG)
 
 !===============================================================================
 !**** *CLOUDSC* -  ROUTINE FOR PARAMETRIZATION OF CLOUD PROCESSES
@@ -182,6 +182,8 @@ USE YOECUMF  , ONLY : TECUMF
 USE YOEVDF   , ONLY : TVDF
 USE SPP_MOD     , ONLY : TSPP_CONFIG
 USE SPP_GEN_MOD , ONLY : SPP_PERT
+USE MO_ICNC_HELMOS, ONLY : HELMOS_INP_TARGET, LGAO_INP_REPLACE, ICNC_OK, ICNC_EMPTY, &
+ & ZHELMOS_TSTD, ZHELMOS_PSTD, ZHELMOS_TMIN_C, ZHELMOS_TMAX_C
 
 IMPLICIT NONE
 
@@ -200,6 +202,11 @@ INTEGER(KIND=JPIM),INTENT(IN)    :: KIDIA
 INTEGER(KIND=JPIM),INTENT(IN)    :: KFDIA 
 INTEGER(KIND=JPIM),INTENT(IN)    :: KLON             ! Number of grid points
 INTEGER(KIND=JPIM),INTENT(IN)    :: KLEV             ! Number of levels
+! Separate INP input: never use PNICE as an inventory of activated INPs.
+REAL(KIND=JPRB), INTENT(IN), OPTIONAL :: PHELMOS_AER(KLON,KLEV) ! lagged aerosol [standard cm-3]
+REAL(KIND=JPRB), INTENT(OUT), OPTIONAL :: PHELMOS_DIAG(KLON,KLEV,4)
+REAL(KIND=JPRB) :: ZHELMOS_L, ZHELMOS_M3
+INTEGER(KIND=JPIM) :: IHELMOS
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PTSPHY           ! Physics timestep
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PT(KLON,KLEV)    ! T at start of callpar
 REAL(KIND=JPRB)   ,INTENT(IN)    :: PQ(KLON,KLEV)    ! Q at start of callpar
@@ -982,6 +989,10 @@ ZPFPLSX(:,:,:) = 0.0_JPRB ! precip fluxes
 ZQXN2D(:,:,:)  = 0.0_JPRB ! end of timestep values in 2D
 ZLNEG(:,:,:)   = 0.0_JPRB ! negative input check
 PRAINFRAC_TOPRFZ(:) =0.0_JPRB ! rain fraction at top of refreezing layer
+IF (PRESENT(PHELMOS_DIAG)) THEN
+  PHELMOS_DIAG(:,:,:)=-1._JPRB
+  PHELMOS_DIAG(:,:,4)=0._JPRB
+END IF
 LLRAINLIQ(:) = .TRUE.  ! Assume all raindrops are liquid initially
 
 !---------------------------------
@@ -2408,11 +2419,39 @@ DO JK=NCLDTOP,KLEV
     !--------------------------------------------------------------
     ZSUPERSATICE = (ZQSLIQ(JL,JK)-ZQSICE(JL,JK))/ZQSICE(JL,JK)
 
+      ! Evaluate at current cloud T/P; no extrapolation, RNICE floor or number source.
+      IHELMOS=-1
+      ZHELMOS_M3=-1._JPRB
+      IF (PRESENT(PHELMOS_AER)) THEN
+        IF (PHELMOS_AER(JL,JK) == -3._JPRB) IHELMOS=3
+        IF (PHELMOS_AER(JL,JK) == -4._JPRB) IHELMOS=4
+        IF (PHELMOS_AER(JL,JK) >= 0._JPRB) THEN
+          CALL HELMOS_INP_TARGET(ZTP1(JL,JK), PAP(JL,JK), PHELMOS_AER(JL,JK), &
+            & ZHELMOS_TSTD, ZHELMOS_PSTD, ZHELMOS_TMIN_C, ZHELMOS_TMAX_C, &
+            & ZHELMOS_L, ZHELMOS_M3, IHELMOS)
+        END IF
+      END IF
+      IF (PRESENT(PHELMOS_DIAG)) THEN
+        PHELMOS_DIAG(JL,JK,2)=REAL(IHELMOS,KIND=JPRB)
+        IF (IHELMOS == ICNC_OK .OR. IHELMOS == ICNC_EMPTY) PHELMOS_DIAG(JL,JK,1)=1.E-6_JPRB*ZHELMOS_M3
+      END IF
+
     IF (ZTP1(JL,JK)>=RTHOMO .AND. ZTP1(JL,JK)<(RTT-5._JPRB) .AND. ZQXFG(JL,NCLDQL)>RLMIN) THEN  ! 235.15=<T<273K
 
       ZVPICE=FOEEICE(ZTP1(JL,JK))*RV/RD
       ZVPLIQ=ZVPICE*FOKOOP(ZTP1(JL,JK))
       ZICENUCLEI(JL)=1000.0_JPRB*EXP(12.96_JPRB*ZSUPERSATICE-0.639_JPRB)
+      ! Replace Meyers; impose zero nuclei strictly warmer than -15 deg C in GAO mode.
+      ! Retain raw Gao status/diagnostic and flag only an actual Gao target as applied.
+      IF (LGAO_INP_REPLACE) THEN
+        IF (ZTP1(JL,JK)-273.15_JPRB > ZHELMOS_TMAX_C) THEN
+          ZICENUCLEI(JL)=0._JPRB
+        ELSEIF (IHELMOS == ICNC_OK .OR. IHELMOS == ICNC_EMPTY) THEN
+          ZICENUCLEI(JL)=ZHELMOS_M3
+          IF (PRESENT(PHELMOS_DIAG)) PHELMOS_DIAG(JL,JK,4)=1._JPRB
+        END IF
+      END IF
+      IF (PRESENT(PHELMOS_DIAG)) PHELMOS_DIAG(JL,JK,3)=ZICENUCLEI(JL)
 
       !------------------------------------------------
       !   2.4e-2 is conductivity of air
@@ -2510,11 +2549,39 @@ DO JK=NCLDTOP,KLEV
       ! that can not model ice growth from vapour without additional 
       ! in-cloud water vapour variable
       !--------------------------------------------------------------
+      ! Evaluate at current cloud T/P; no extrapolation.
+      IHELMOS=-1
+      ZHELMOS_M3=-1._JPRB
+      IF (PRESENT(PHELMOS_AER)) THEN
+        IF (PHELMOS_AER(JL,JK) == -3._JPRB) IHELMOS=3
+        IF (PHELMOS_AER(JL,JK) == -4._JPRB) IHELMOS=4
+        IF (PHELMOS_AER(JL,JK) >= 0._JPRB) THEN
+          CALL HELMOS_INP_TARGET(ZTP1(JL,JK), PAP(JL,JK), PHELMOS_AER(JL,JK), &
+            & ZHELMOS_TSTD, ZHELMOS_PSTD, ZHELMOS_TMIN_C, ZHELMOS_TMAX_C, &
+            & ZHELMOS_L, ZHELMOS_M3, IHELMOS)
+        END IF
+      END IF
+      IF (PRESENT(PHELMOS_DIAG)) THEN
+        PHELMOS_DIAG(JL,JK,2)=REAL(IHELMOS,KIND=JPRB)
+        IF (IHELMOS == ICNC_OK .OR. IHELMOS == ICNC_EMPTY) PHELMOS_DIAG(JL,JK,1)=1.E-6_JPRB*ZHELMOS_M3
+      END IF
+
       IF (ZTP1(JL,JK)<(RTT-5._JPRB) .AND. ZQXFG(JL,NCLDQL)>RLMIN) THEN  ! T<273K
       
         ZVPICE = FOEEICE(ZTP1(JL,JK))*RV/RD
         ZVPLIQ = ZVPICE*FOKOOP(ZTP1(JL,JK))
         ZICENUCLEI(JL)=1000.0_JPRB*EXP(12.96_JPRB*(ZVPLIQ-ZVPICE)/ZVPICE-0.639_JPRB)
+      ! Replace Meyers; impose zero nuclei strictly warmer than -15 deg C in GAO mode.
+      ! Retain raw Gao status/diagnostic and flag only an actual Gao target as applied.
+      IF (LGAO_INP_REPLACE) THEN
+        IF (ZTP1(JL,JK)-273.15_JPRB > ZHELMOS_TMAX_C) THEN
+          ZICENUCLEI(JL)=0._JPRB
+        ELSEIF (IHELMOS == ICNC_OK .OR. IHELMOS == ICNC_EMPTY) THEN
+          ZICENUCLEI(JL)=ZHELMOS_M3
+          IF (PRESENT(PHELMOS_DIAG)) PHELMOS_DIAG(JL,JK,4)=1._JPRB
+        END IF
+      END IF
+      IF (PRESENT(PHELMOS_DIAG)) PHELMOS_DIAG(JL,JK,3)=ZICENUCLEI(JL)
 
         !-----------------------------------------------------
         ! RICEINIT=1.E-12_JPRB is initial mass of ice particle
