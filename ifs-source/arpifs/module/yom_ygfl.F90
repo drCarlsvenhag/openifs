@@ -419,6 +419,8 @@ TYPE(TYPE_GFL_COMP),POINTER  :: YCDNC         ! Cloud droplet number concentrati
 TYPE(TYPE_GFL_COMP),POINTER  :: YICNC         ! Ice crystal number concentration
 TYPE(TYPE_GFL_COMP),POINTER  :: YRE_LIQ       ! Effective radius of liquid water droplets
 TYPE(TYPE_GFL_COMP),POINTER  :: YRE_ICE       ! Effective radius of ice crystals
+TYPE(TYPE_GFL_COMP),POINTER  :: YGAO_AER => NULL() ! Filtered aerosol [standard cm-3]
+TYPE(TYPE_GFL_COMP),POINTER  :: YGAO_STEP => NULL() ! Aerosol buffer timestep
 
 ! cloud heterogeneity FSD
 TYPE(TYPE_GFL_COMP),POINTER  :: YFSD        => NULL() ! PHYS output

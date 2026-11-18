@@ -165,12 +165,12 @@ ENDDO
 ! A timestamp prevents uninitialized, stale or absent buffers acting as zero aerosol.
 ! Standard concentration is held from the previous HAM call; cloud T/P are current.
 ZHELMOS_AER(:,:)=-1._JPRB
-IF (LDHELMOS_HAM .AND. NSTEP > 0 .AND. SIZE(YGFL%YAEROUT) >= 34) THEN
-  IF (YGFL%YAEROUT(33)%MP > 0 .AND. YGFL%YAEROUT(34)%MP > 0) THEN
+IF (LDHELMOS_HAM .AND. NSTEP > 0) THEN
+  IF (YGFL%YGAO_AER%LACTIVE .AND. YGFL%YGAO_STEP%LACTIVE) THEN
     DO JK=1,KDIM%KLEV
       DO JL=KDIM%KIDIA,KDIM%KFDIA
-        IF (PGFL(JL,JK,YGFL%YAEROUT(34)%MP) == REAL(NSTEP,KIND=JPRB)) &
-          & ZHELMOS_AER(JL,JK)=PGFL(JL,JK,YGFL%YAEROUT(33)%MP)
+        IF (PGFL(JL,JK,YGFL%YGAO_STEP%MP) == REAL(NSTEP,KIND=JPRB)) &
+          & ZHELMOS_AER(JL,JK)=PGFL(JL,JK,YGFL%YGAO_AER%MP)
       END DO
     END DO
   END IF

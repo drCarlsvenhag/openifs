@@ -177,7 +177,6 @@ USE YOMLUN,       ONLY: NULOUT
 USE MO_HAM,                  ONLY: nclass, naerocomp, sizeclass, nccndiag, subm_ngasspec
 USE OIFS_TO_HAM,             ONLY: ind_oifs_ham
 USE MO_HAM_SUBM,             ONLY: HAM_SUBM_INTERFACE                   ! replaced HAM-M7 call with submodel interface
-USE, INTRINSIC :: IEEE_ARITHMETIC, ONLY: IEEE_IS_FINITE
 USE MO_ICNC_HELMOS,          ONLY: ICNC_HELMOS
 USE MO_ICNC_HELMOS,          ONLY: ZHELMOS_TSTD, ZHELMOS_PSTD, ZHELMOS_TMIN_C, ZHELMOS_TMAX_C, &
                                  & ZHELMOS_DMIN, ZHELMOS_DMAX
@@ -479,8 +478,6 @@ LOGICAL, PARAMETER :: LHELMOS_ICNC_CONFIGURED = .TRUE.
 REAL(KIND=JPRB) :: ZHELMOS_NUMBER(7), ZHELMOS_RADIUS(7)
 REAL(KIND=JPRB) :: ZNAER_HELMOS_STD_CM3(KLON,KLEV)
 REAL(KIND=JPRB) :: ZHELMOS_UNUSED_L, ZHELMOS_UNUSED_M3
-REAL(KIND=JPRB) :: ZHELMOS_DETAIL(KLON,KLEV,9), ZHELMOS_POINT_DETAIL(5)
-INTEGER(KIND=JPIM) :: JHELMOS_DETAIL
 INTEGER(KIND=JPIM) :: IHELMOS_STATUS, JHELMOS_MODE, JHELMOS_TRACER
 ! added here variables for dry deposition and sedimentation
 !-----------------------------------------------------------------------
@@ -622,10 +619,6 @@ ZTAERO(KIDIA:KFDIA,:,:)    = 0._JPRB
 ZCDNCACT(KIDIA:KFDIA,:) = 0._JPRB     !number of activated particles [m-3]
 ! -1 marks an unavailable size-filtered aerosol population.
 ZNAER_HELMOS_STD_CM3(KIDIA:KFDIA,:) = -1._JPRB
-ZHELMOS_DETAIL(KIDIA:KFDIA,:,:) = 0._JPRB
-ZHELMOS_DETAIL(KIDIA:KFDIA,:,1) = -1._JPRB ! not sampled
-ZHELMOS_DETAIL(KIDIA:KFDIA,:,5) = -1._JPRB ! fraction not calculated
-ZHELMOS_DETAIL(KIDIA:KFDIA,:,9) = -9999._JPRB ! log10(abs(number)) unavailable
 ZCEN(KIDIA:KFDIA,:,:)   = 0._JPRB
 
 ZFRACN(KIDIA:KFDIA,:,:) = 0._JPRB !fraction of activated particles per mode
@@ -943,16 +936,7 @@ ENDDO
             CALL ICNC_HELMOS(PTP(JL,JK), PRSF1(JL,JK), ZQP(JL,JK), &
               & ZHELMOS_NUMBER, ZHELMOS_RADIUS, ZHELMOS_DMIN, ZHELMOS_DMAX, &
               & ZHELMOS_TSTD, ZHELMOS_PSTD, ZHELMOS_TMIN_C, ZHELMOS_TMAX_C, &
-              & ZHELMOS_UNUSED_L, ZHELMOS_UNUSED_M3, IHELMOS_STATUS, ZNAER_HELMOS_STD_CM3(JL,JK), &
-              & ZHELMOS_POINT_DETAIL)
-            ZHELMOS_DETAIL(JL,JK,1:5)=ZHELMOS_POINT_DETAIL
-            ! State at the aerosol sampling point; nonfinite values encoded as -9999.
-            ZHELMOS_DETAIL(JL,JK,6:8)=-9999._JPRB
-            IF (IEEE_IS_FINITE(PTP(JL,JK))) ZHELMOS_DETAIL(JL,JK,6)=PTP(JL,JK)
-            IF (IEEE_IS_FINITE(PRSF1(JL,JK))) ZHELMOS_DETAIL(JL,JK,7)=PRSF1(JL,JK)
-            IF (IEEE_IS_FINITE(ZQP(JL,JK))) ZHELMOS_DETAIL(JL,JK,8)=ZQP(JL,JK)
-            IF (ZHELMOS_POINT_DETAIL(3) /= 0._JPRB) &
-              & ZHELMOS_DETAIL(JL,JK,9)=LOG10(ABS(ZHELMOS_POINT_DETAIL(3)))
+              & ZHELMOS_UNUSED_L, ZHELMOS_UNUSED_M3, IHELMOS_STATUS, ZNAER_HELMOS_STD_CM3(JL,JK))
             IF (ZNAER_HELMOS_STD_CM3(JL,JK) < 0._JPRB) &
               & ZNAER_HELMOS_STD_CM3(JL,JK)=-REAL(IHELMOS_STATUS,KIND=JPRB)
           END DO
@@ -1912,6 +1896,11 @@ CALL HAMM7_DIAG_PM &
  &  PAEPM1, PAEPM25, PAEPM10, &
  &  ZRHO, ZM6DRY, ZM6RP, ZRHOP)
 
+IF (YGFL%YGAO_AER%LACTIVE .AND. YGFL%YGAO_STEP%LACTIVE) THEN
+  PGFL(KIDIA:KFDIA,1:KLEV,YGFL%YGAO_AER%MP) = ZNAER_HELMOS_STD_CM3(KIDIA:KFDIA,1:KLEV)
+  PGFL(KIDIA:KFDIA,1:KLEV,YGFL%YGAO_STEP%MP) = REAL(NSTEP+1,KIND=JPRB)
+END IF
+
 !                 ------------------------------
 !*         7.     STORE IN AEROUTs
 !                 ------------------------------
@@ -2166,27 +2155,13 @@ IF(.NOT.LIFSMIN  .AND. .NOT.LIFSTRAJ) THEN
   END DO
 
   ! YAEROUT(31:32,35:36) are written at the cloud call, not overwritten here.
-  ! YAEROUT(33): lagged filtered aerosol [standard cm-3]; -1 absent, -3 invalid, -4 numeric.
-  ! YAEROUT(34): timestep on which this aerosol buffer may be consumed.
-  ! Nonadvected diagnostic storage; not an INP-depletion or ice-number tracer.
-  IF (SIZE(YAEROUT) >= 34) THEN
-    IF (YAEROUT(33)%MP > 0 .AND. YAEROUT(34)%MP > 0) THEN
+  ! YAEROUT(33): diagnostic copy of the aerosol buffer for the next cloud call.
+  ! The timestep tag is retained internally in YGAO_STEP, without a diagnostic copy.
+  IF (SIZE(YAEROUT) >= 33) THEN
+    IF (YAEROUT(33)%MP > 0) THEN
       PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(33)%MP) = ZNAER_HELMOS_STD_CM3(KIDIA:KFDIA,1:KLEV)
-      PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(34)%MP) = REAL(NSTEP+1,KIND=JPRB)
     END IF
   END IF
-  !** YAEROUT(35) : --
-  !** YAEROUT(36) : --
-  ! YAEROUT(37:45): NEXT-buffer failure reason, mode, number/kg, radius/m,
-  ! fraction, sampling T/K, P/Pa, q/kg/kg, log10(abs(failed modal number/kg)).
-  ! First failed check only. These align with 33/34, not current cloud status 32.
-  DO JHELMOS_DETAIL=1,9
-    IF (SIZE(YAEROUT) >= 36+JHELMOS_DETAIL) THEN
-      IF (YAEROUT(36+JHELMOS_DETAIL)%MP > 0) &
-        & PGFL(KIDIA:KFDIA,1:KLEV,YAEROUT(36+JHELMOS_DETAIL)%MP) = &
-        & ZHELMOS_DETAIL(KIDIA:KFDIA,1:KLEV,JHELMOS_DETAIL)
-    END IF
-  END DO
   !** YAEROUT(46) 
   !   !---------------DUST FIELDS DIAGNOSTICS-----------------------
   ! !** YAEROUT(47) : --

@@ -16,7 +16,7 @@ MODULE MO_ICNC_HELMOS
   REAL(KIND=JPRB), PARAMETER :: ZHELMOS_PSTD = 101325._JPRB ! reference pressure [Pa]
   REAL(KIND=JPRB), PARAMETER :: ZHELMOS_TMIN_C = -25._JPRB ! inclusive diagnostic test minimum [deg C]
   REAL(KIND=JPRB), PARAMETER :: ZHELMOS_TMAX_C = -15._JPRB ! inclusive diagnostic test maximum [deg C]
-  REAL(KIND=JPRB), PARAMETER :: ZHELMOS_DMIN(7) = 1.E-8_JPRB ! dry geometric diameter [m], NS:CI
+  REAL(KIND=JPRB), PARAMETER :: ZHELMOS_DMIN(7) = 5.E-7_JPRB ! dry geometric diameter [m], NS:CI
   REAL(KIND=JPRB), PARAMETER :: ZHELMOS_DMAX(7) = 1.E-5_JPRB ! dry geometric diameter [m], NS:CI
 
   INTEGER(KIND=JPIM), PARAMETER :: ICNC_OK=0, ICNC_EMPTY=1, ICNC_TEMPERATURE=2
@@ -25,14 +25,17 @@ MODULE MO_ICNC_HELMOS
 CONTAINS
 
   SUBROUTINE ICNC_HELMOS(PT, PP, PQ, PNUMBER, PRADIUS, PDMIN, PDMAX, &
-                       PTSTD, PPSTD, PTMIN_C, PTMAX_C, PINP_STD_L, PICNC_M3, KSTATUS, PNAER_STD_CM3, PDETAIL)
+                       PTSTD, PPSTD, PTMIN_C, PTMAX_C, PINP_STD_L, PICNC_M3, KSTATUS, PNAER_STD_CM3)
     ! Author: Carl Svenhag - 2026
     !
     ! Single grid point/level diagnostic, independent of cloud ice tracers.
-    ! Gao et al. (2024), Table 3, Helmos Total_SMPS+APS_1:
-    ! https://doi.org/10.5194/acp-24-9939-2024
-    ! INP [std L-1] = 1e-5 * N[std cm-3]**(-0.04*T_C-0.19)
-    !                * EXP(-0.2*T_C+2).
+    ! Gao et al. (2026), Table 1, Adapted DeMott2010:
+    ! https://doi.org/10.5194/egusphere-2026-2699
+    ! INP [std L-1] = 1.946e-12 * (-T_C)**8.8976
+    !                * N[std cm-3]**(0.0095*T_C+0.9973).
+    ! N represents total particles >0.5 um (WIBS optical size in the fit).
+    ! Model mapping: 0.5:10 um dry geometric diameter in all seven modes;
+    ! the existing 10 um upper cutoff is retained as a modelling convention.
     ! Each activated INP is interpreted as one initial primary ice crystal
     ! under suitable freezing conditions. This is NOT total cloud ICNC:
     ! existing ice, secondary ice, transport and losses are excluded.
@@ -47,7 +50,7 @@ CONTAINS
     ! Use ZM6DRY for modes 1:4, ZM6RP for dry insoluble modes 5:7.
     ! PDMIN/PDMAX: one lower/upper geometric DIAMETER bound [m] per mode.
     ! The caller must map the merged measurement interval to these bounds.
-    ! SMPS mobility diameter, APS aerodynamic diameter, and M7 geometric
+    ! WIBS optical diameter, APS aerodynamic diameter, and M7 geometric
     ! diameter are not interchangeable. Density, shape/slip corrections,
     ! and sample humidity/water assumptions must be documented by caller.
     ! This routine integrates a single sharp interval, avoiding overlap.
@@ -61,8 +64,8 @@ CONTAINS
     ! These need not be verified fit limits; no extrapolation beyond window.
     ! Initial caller assumptions (modelling choices, NOT dataset conventions):
     ! PTSTD=273.15 K, PPSTD=101325 Pa, total-pressure volume scaling;
-    ! dry geometric diameter 10 nm:10 um, sharp PM10 inlet approximation;
-    ! mobility/aerodynamic diameter approximated by dry geometric diameter.
+    ! dry geometric diameter 0.5:10 um, sharp PM10 inlet approximation;
+    ! optical/aerodynamic diameter approximated by dry geometric diameter.
     ! No particle-density, shape or growth corrections; coarse-particle
     ! inclusion can differ from measurements because of this approximation.
     ! Test window -25:-15 deg C is provisional, not published fit validity.
@@ -77,34 +80,28 @@ CONTAINS
     REAL(KIND=JPRB), INTENT(IN) :: PNUMBER(7), PRADIUS(7), PDMIN(7), PDMAX(7)
     REAL(KIND=JPRB), INTENT(OUT) :: PINP_STD_L, PICNC_M3
     REAL(KIND=JPRB), OPTIONAL, INTENT(OUT) :: PNAER_STD_CM3 ! filtered aerosol, independent of fit window
-    REAL(KIND=JPRB), OPTIONAL, INTENT(OUT) :: PDETAIL(5) ! reason, mode, number/kg, dry radius/m, fraction
     INTEGER(KIND=JPIM), INTENT(OUT) :: KSTATUS
     INTEGER(KIND=JPIM) :: JM
     REAL(KIND=JPRB) :: ZLO, ZHI, ZFRAC, ZLOGD, ZLOGSUM, ZTERM
     REAL(KIND=JPRB) :: ZLOGRHO, ZLOGCONV, ZLOGN
     LOGICAL :: LLPOPULATED
 
-    IF (PRESENT(PDETAIL)) PDETAIL=[0._JPRB,0._JPRB,0._JPRB,0._JPRB,-1._JPRB]
     IF (PRESENT(PNAER_STD_CM3)) PNAER_STD_CM3=-1._JPRB
     PINP_STD_L=-1._JPRB
     PICNC_M3=-1._JPRB
     KSTATUS=ICNC_INVALID
     IF (.NOT. ALL(IEEE_IS_FINITE([PT, PP, PQ, PTSTD, PPSTD, PTMIN_C, PTMAX_C]))) THEN
-      CALL SET_DETAIL(1,0,-1._JPRB)
       RETURN
     END IF
     IF (MIN(PT, PP, PTSTD, PPSTD) <= 0._JPRB) THEN
-      CALL SET_DETAIL(2,0,-1._JPRB)
       RETURN
     END IF
     IF (PQ < 0._JPRB .OR. PQ >= 1._JPRB .OR. PTMIN_C > PTMAX_C) THEN
-      CALL SET_DETAIL(3,0,-1._JPRB)
       RETURN
     END IF
     IF (.NOT. ALL(IEEE_IS_FINITE(PNUMBER))) THEN
       DO JM=1,7
         IF (.NOT. IEEE_IS_FINITE(PNUMBER(JM))) THEN
-          CALL SET_DETAIL(5,JM,-1._JPRB)
           RETURN
         END IF
       END DO
@@ -112,17 +109,14 @@ CONTAINS
     IF (ANY(PNUMBER < 0._JPRB)) THEN
       DO JM=1,7
         IF (PNUMBER(JM) < 0._JPRB) THEN
-          CALL SET_DETAIL(6,JM,-1._JPRB)
           RETURN
         END IF
       END DO
     END IF
     IF (.NOT. ALL(IEEE_IS_FINITE(PDMIN)) .OR. .NOT. ALL(IEEE_IS_FINITE(PDMAX))) THEN
-      CALL SET_DETAIL(7,0,-1._JPRB)
       RETURN
     END IF
     IF (ANY(PDMIN <= 0._JPRB) .OR. ANY(PDMAX <= PDMIN)) THEN
-      CALL SET_DETAIL(7,0,-1._JPRB)
       RETURN
     END IF
     IF (ALL(PNUMBER == 0._JPRB)) THEN
@@ -137,11 +131,9 @@ CONTAINS
     DO JM=1,7
       IF (PNUMBER(JM) == 0._JPRB) CYCLE
       IF (.NOT. IEEE_IS_FINITE(PRADIUS(JM))) THEN
-        CALL SET_DETAIL(8,JM,-1._JPRB)
         RETURN
       END IF
       IF (PRADIUS(JM) <= 0._JPRB) THEN
-        CALL SET_DETAIL(9,JM,-1._JPRB)
         RETURN
       END IF
       ZLOGD=LOG(PRADIUS(JM))+LOG(2._JPRB)
@@ -157,17 +149,11 @@ CONTAINS
       END IF
       KSTATUS=ICNC_NUMERIC
       IF (.NOT. IEEE_IS_FINITE(ZFRAC)) THEN
-        CALL SET_DETAIL(10,JM,-1._JPRB)
         RETURN
       END IF
       ! A nonempty lognormal has a positive integral. Do not report
       ! numerical tail underflow/cancellation as a physically empty mode.
       IF (ZFRAC <= 0._JPRB .OR. ZFRAC > 1._JPRB) THEN
-        IF (ZFRAC <= 0._JPRB) THEN
-          CALL SET_DETAIL(11,JM,ZFRAC)
-        ELSE
-          CALL SET_DETAIL(12,JM,ZFRAC)
-        END IF
         RETURN
       END IF
       ZTERM=LOG(PNUMBER(JM))+LOG(ZFRAC)
@@ -190,30 +176,14 @@ CONTAINS
     ZLOGN=ZLOGSUM+ZLOGRHO-LOG(1.E6_JPRB)+ZLOGCONV
     KSTATUS=ICNC_NUMERIC
     IF (.NOT. IEEE_IS_FINITE(ZLOGN)) THEN
-      CALL SET_DETAIL(13,0,-1._JPRB)
       RETURN
     END IF
     IF (ZLOGN >= LOG(HUGE(1._JPRB)) .OR. ZLOGN <= LOG(TINY(1._JPRB))) THEN
-      CALL SET_DETAIL(14,0,-1._JPRB)
       RETURN
     END IF
     IF (PRESENT(PNAER_STD_CM3)) PNAER_STD_CM3=EXP(ZLOGN)
     CALL HELMOS_INP_TARGET(PT, PP, EXP(ZLOGN), PTSTD, PPSTD, PTMIN_C, PTMAX_C, &
       & PINP_STD_L, PICNC_M3, KSTATUS)
-  CONTAINS
-    SUBROUTINE SET_DETAIL(KREASON,KMODE,PFRAC)
-      ! Reporting only: never changes validation, concentrations, or fallback.
-      INTEGER, INTENT(IN) :: KREASON, KMODE
-      REAL(KIND=JPRB), INTENT(IN) :: PFRAC
-      IF (.NOT. PRESENT(PDETAIL)) RETURN
-      PDETAIL(1)=REAL(KREASON,KIND=JPRB)
-      PDETAIL(2)=REAL(KMODE,KIND=JPRB)
-      PDETAIL(5)=PFRAC
-      IF (KMODE > 0) THEN
-        IF (IEEE_IS_FINITE(PNUMBER(KMODE))) PDETAIL(3)=PNUMBER(KMODE)
-        IF (IEEE_IS_FINITE(PRADIUS(KMODE))) PDETAIL(4)=PRADIUS(KMODE)
-      END IF
-    END SUBROUTINE SET_DETAIL
   END SUBROUTINE ICNC_HELMOS
 
   SUBROUTINE HELMOS_INP_TARGET(PT, PP, PNAER_STD_CM3, PTSTD, PPSTD, PTMIN_C, PTMAX_C, &
@@ -242,7 +212,10 @@ CONTAINS
       RETURN
     END IF
     ZLOGCONV=LOG(PPSTD)-LOG(PP)+LOG(PT)-LOG(PTSTD)
-    ZLOGINP=LOG(1.E-5_JPRB)+(-0.04_JPRB*ZTC-0.19_JPRB)*LOG(PNAER_STD_CM3)-0.2_JPRB*ZTC+2._JPRB
+    ! Table 1 uses -c*T_C+d with c=-0.0095, hence the positive sign.
+    IF (ZTC >= 0._JPRB) RETURN ! fractional power of -T_C requires subzero T
+    ZLOGINP=LOG(1.946E-12_JPRB)+8.8976_JPRB*LOG(-ZTC) &
+      & +(0.0095_JPRB*ZTC+0.9973_JPRB)*LOG(PNAER_STD_CM3)
     ZLOGICE=ZLOGINP+LOG(1000._JPRB)-ZLOGCONV
     ZMAX=LOG(HUGE(1._JPRB))
     ZMIN=LOG(TINY(1._JPRB))
