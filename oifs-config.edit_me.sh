@@ -43,8 +43,8 @@ export OIFS_CENTRAL_SRC="${HOME}/openifs-bundle-src"
 
 #---It is recommended that the openifs-expt and oifs_data dir
 #---exist in a location designed for permanent storage-----------
-export OIFS_EXPT="/scratch/ecme1723/ifs-exp"
-export OIFS_DATA_DIR="/perm/openifs/oifs_data/48r1/48r1/"
+export OIFS_EXPT="${HOME}/openifs-expt"
+export OIFS_DATA_DIR="${OIFS_HOME}/openifs-data"
 
 #---Set the path for the arch directory. Depending on system,i.e.,
 #---all libs are installed on the sytem, this is not required,
