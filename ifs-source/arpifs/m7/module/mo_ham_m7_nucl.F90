@@ -450,7 +450,7 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
       else
         if (allocated(JVals)) deallocate(JVals)
         call interpolate(pmolecH2SO4(jl,jk)*cmtometr, pmolecNH3(jl,jk)*cmtometr, &
-                    csso4_LT(jl,jk), ptp1(jl,jk), IPR, JVals)
+                    real(csso4_LT(jl,jk), kind=rk), real(ptp1(jl,jk), kind=rk), IPR, JVals)
         pxtrnucr(jl,jk) = real(JVals(1), kind=JPRD) / cmtometr
       end if
         ! give final nucl rate in #/cm3s
@@ -501,7 +501,7 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
     namelist /interp/ exp_dir, exp_desc, exp_bin, linear_log_intep
 
     call getNewUnit(u)
-    open(unit=u, file="/perm/ecme1723/openifs-48r1/ifs-source/arpifs/m7/module/namelist.nml", &
+    open(unit=u, file="/perm/ecme1723/openifs/ifs-source/arpifs/m7/module/namelist.nml", &
          status='old')
 	    
     rewind(u)
@@ -538,7 +538,7 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
 
       !ypath = trim(DATA_DIR_1x1)//'/APM_201011/'
       call getNewUnit(funit)
-      open(unit=funit, file = "/perm/ecme1723/openifs-48r1/ifs-source/arpifs/m7/module/YIONRATE.txt", status='old')
+      open(unit=funit, file = "/perm/ecme1723/openifs/ifs-source/arpifs/m7/module/YIONRATE.txt", status='old')
       rewind(funit)
       read(funit,*)   ! first line is magnetic latitude in degree
       do kxx=1,203      ! KP is pressure in mb, YQ in ion-pairs/cm3s
