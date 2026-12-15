@@ -43,7 +43,6 @@ MODULE mo_ham_m7_nucl
     ! FOR LOOKUP TABLE:
   use mo_kind_LT, only : rk 
   use mo_serial_lookup, only : type_serial_lookup, serial_lookup_lookup => lookup , serial_lookup_init => init
-  use mo_utils_LT, only : getNewUnit
 
 
   IMPLICIT NONE
@@ -71,8 +70,6 @@ MODULE mo_ham_m7_nucl
   !!----- New Lookup Table Locals ---------------------------------------!
   type(type_serial_lookup) :: exp_serial_lookup
 
-  character(len=500) :: exp_dir, exp_desc, exp_bin
-  logical :: linear_log_intep
   real(JPRD), public :: LTflag
   real(JPRD) :: yq(91,203)
   logical, save :: clust_init_done  = .false.
@@ -483,72 +480,60 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
    ! We could use 
    ! call serial_lookup_lookup(exp_serial_lookup,exp_lookfor,interpVals) ! beyond_limits_policyis optional default is option 0 for all 
 
-   if (linear_log_intep) then
-      where(interpVals == 0)
-         interpVals = 0
-      else where
-         interpVals = 10.D0**interpVals
-      end where
-   end if
-	
+   where(interpVals == 0)
+      interpVals = 0
+   elsewhere
+      interpVals = 10.D0**interpVals
+   end where
    end subroutine interpolate
 
-  subroutine prep()
-    implicit none 
+  subroutine prep(data_dir, dataset)
+    character(len=*), intent(in) :: data_dir, dataset
+    character(len=:), allocatable :: stem
 
-    integer :: u, ios
+    select case (dataset)
+    case ('DLPNO')
+      stem = trim(data_dir)//'/DLPNO/lookup.ECEARTH2_44444'
+    case ('RICC2')
+      stem = trim(data_dir)//'/RICC2/lookup.ECEARTH_44444'
+    case default
+      write(*,'(A)') 'CLUST: unknown CLUST_TABLE "'//trim(dataset)//'"; expected DLPNO or RICC2'
+      call abort()
+    end select
 
-    namelist /interp/ exp_dir, exp_desc, exp_bin, linear_log_intep
+    write(*,'(A)') 'CLUST table: '//trim(dataset), 'CLUST descriptor: '//stem//'.desc', &
+                   'CLUST binary: '//stem//'.bin'
+    call serial_lookup_init(stem//'.desc', stem//'.bin', exp_serial_lookup)
 
-    call getNewUnit(u)
-    open(unit=u, file="/perm/ecme1723/openifs/ifs-source/arpifs/m7/module/namelist.nml", &
-         status='old')
-	    
-    rewind(u)
-    read(u, nml=interp, iostat=ios)
-    close(u)
-       
-    call serial_lookup_init(trim(exp_dir)//"/"//trim(exp_desc), &
-         & trim(exp_dir)//"/"//trim(exp_bin),exp_serial_lookup)
-	       
-
-    if (linear_log_intep) then
-       where (exp_serial_lookup%table_lookup%tbl > 0._rk)
-         exp_serial_lookup%table_lookup%tbl = log10(exp_serial_lookup%table_lookup%tbl)
-       elsewhere
-         exp_serial_lookup%table_lookup%tbl = -huge(1._rk)
-       end where
-    end if
-	
-   !allocate(exp_lookfor(exp_serial_lookup%table_lookup%dimsCount))
-		
+    where (exp_serial_lookup%table_lookup%tbl > 0._rk)
+      exp_serial_lookup%table_lookup%tbl = log10(exp_serial_lookup%table_lookup%tbl)
+    elsewhere
+      exp_serial_lookup%table_lookup%tbl = -huge(1._rk)
+    end where
   end subroutine prep
 
-  subroutine readionrate()
-  !
-  ! Read pre-calculated GCR ionization rate lookup table
-  ! The lookup table is generated based on the scheme given in
-  ! Usoskin and Kovaltsov (2006).
-  !
+  subroutine readionrate(path)
+    ! GCR ionization rates from Usoskin and Kovaltsov (2006).
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    character(len=*), intent(in) :: path
+    integer :: kxx, kp, funit
+    character(len=512) :: message
 
-      !use units,           only: getunit, freeunit
-   
-      integer   :: lxx, kxx, kp
-      integer   :: funit
+    write(*,'(A)') 'CLUST ionization rates: '//path
+    open(newunit=funit, file=path, status='old', action='read', err=900, iomsg=message)
+    read(funit,*, end=900, err=900, iomsg=message) ! magnetic latitude header
+    do kxx=1,size(yq,2)
+      read(funit,'(I5,91F6.2)', end=900, err=900, iomsg=message) kp, yq(:,kxx)
+      if (kp /= 5*kxx .or. any(.not. ieee_is_finite(yq(:,kxx))) .or. any(yq(:,kxx) < 0)) then
+        write(message,'(A,I0)') 'invalid ionization data at pressure row ', kxx
+        go to 900
+      end if
+    end do
+    close(funit)
+    return
 
-      !ypath = trim(DATA_DIR_1x1)//'/APM_201011/'
-      call getNewUnit(funit)
-      open(unit=funit, file = "/perm/ecme1723/openifs/ifs-source/arpifs/m7/module/YIONRATE.txt", status='old')
-      rewind(funit)
-      read(funit,*)   ! first line is magnetic latitude in degree
-      do kxx=1,203      ! KP is pressure in mb, YQ in ion-pairs/cm3s
-         read(funit,100)kp,(yq(lxx,kxx),lxx=1,91)
-      enddo
-      
-      100  format(I5,91F6.2)
-      close(funit)
-      !call freeunit(funit)
-      
+900 write(*,'(A)') 'CLUST: cannot read '//path//': '//trim(message)
+    call abort()
   end subroutine readionrate
 
   subroutine geo2maglat(lat0,lon0,maglat)
@@ -647,18 +632,23 @@ SUBROUTINE nucl_vehkamaeki(kproma, kbdim,   klev,        & ! ECHAM5 dimensions
   end subroutine ionsoil
   !------------------------------------------------------------------------------!
   !------------------------------------------------------------------------------!
-  subroutine ham_m7_nucl_lookup_init()
-    implicit none
+  subroutine ham_m7_nucl_lookup_init(clust_data_dir, clust_table)
+    character(len=*), intent(in) :: clust_data_dir, clust_table
+
+    if (len_trim(clust_data_dir) == 0) then
+      write(*,'(A)') 'CLUST: CLUST_DATA_DIR must be a run-relative or absolute path'
+      call abort()
+    end if
 
     if (clust_init_done .and. ionrate_init_done) return
 
     if (.not. clust_init_done) then
-      call prep()
+      call prep(clust_data_dir, clust_table)
       clust_init_done = .true.
     end if
 
     if (.not. ionrate_init_done) then
-      call readionrate()
+      call readionrate(trim(clust_data_dir)//'/YIONRATE.txt')
       ionrate_init_done = .true.
     end if
 

@@ -62,7 +62,7 @@ MODULE mo_ham_m7ctl
 
   ! -- variables
   PUBLIC :: nwater, nsnucl, nonucl
-  PUBLIC :: lnucl_stat
+  PUBLIC :: lnucl_stat, npf_clust, clust_data_dir, clust_table
   PUBLIC :: inucs, iaits, iaccs, icoas, iaiti, iacci, icoai
 
   PUBLIC :: critn, cmin_aernl, cmin_aerml, cminvol, cminrad, cminrho, cdconv
@@ -87,6 +87,11 @@ MODULE mo_ham_m7ctl
                                     ! nwater = 0 Jacobson et al., JGR 1996
                                     !        = 1 Kappa-Koehler theory based approach (Petters and Kreidenweis, ACP 2007)
   
+  LOGICAL :: npf_clust = .FALSE. ! Enable CLUST NH3-H2SO4 nucleation for nsnucl=1
+
+  CHARACTER(LEN=512) :: clust_data_dir = 'clust'
+  CHARACTER(LEN=16) :: clust_table = 'DLPNO'
+
   INTEGER :: nsnucl     = 1         ! Choice of the H2SO4/H2O nucleation scheme:
                                     ! 
                                     ! nsnucl = 0 off

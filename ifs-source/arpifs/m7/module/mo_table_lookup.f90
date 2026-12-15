@@ -307,12 +307,16 @@ end subroutine type_table_lookup_find_surrounding_indices
 
 
 subroutine load_from_bin_file(descriptor_file_path,table_bin_file_path,table_lookup)
+   use, intrinsic :: iso_fortran_env, only : int64
+   use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
    implicit none
    character(len=*), intent(in):: descriptor_file_path
    character(len=*), intent(in):: table_bin_file_path
    type(type_table_lookup), intent(out) :: table_lookup
-   integer :: i,j
-   real :: f
+   integer :: i, descriptor_unit, binary_unit
+   integer(int64) :: binary_size, expected_count
+   character(len=512) :: message
+   character(len=:), allocatable :: path
    character(len=200) :: bin_file_path_in_desc
    character(len=200) :: ctemp
    real*4 , allocatable :: temp(:,:)
@@ -326,31 +330,36 @@ subroutine load_from_bin_file(descriptor_file_path,table_bin_file_path,table_loo
 
    if (debug) write(*,*) '==== Entering load_from_text_file ===='
 
-   open(100,file=descriptor_file_path,status="old")
+   path = descriptor_file_path
+   open(newunit=descriptor_unit,file=path,status="old",action="read",err=900,iomsg=message)
 
    call type_table_lookup_finialize(table_lookup)
 
-   read(100,*)
-   read(100,*) table_lookup%varsCount
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%varsCount
+   message = 'expected one rate variable in the CLUST descriptor'
+   if (table_lookup%varsCount /= 1) go to 900
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%varsCount
-     read(100,*)
+     read(descriptor_unit,*,err=900,end=900,iomsg=message)
    end do
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%varsCount
-     read(100,*) ctemp
+     read(descriptor_unit,*,err=900,end=900,iomsg=message) ctemp
      if (debug) write(*,*) trim(ctemp)
    end do
 
-   read(100,*)
-   read(100,*) table_lookup%dimsCount
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%dimsCount
 
+   message = 'expected five input dimensions in the CLUST descriptor'
+   if (table_lookup%dimsCount /= 5) go to 900
    allocate(table_lookup%idims(table_lookup%dimsCount))
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%dimsCount
-      read(100,*) table_lookup%idims(i)
+      read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%idims(i)
    enddo
 
    allocate(table_lookup%minVals(table_lookup%dimsCount))
@@ -360,51 +369,62 @@ subroutine load_from_bin_file(descriptor_file_path,table_bin_file_path,table_loo
    allocate(table_lookup%varNames(table_lookup%dimsCount))
    allocate(table_lookup%units(table_lookup%dimsCount))
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%dimsCount
-      read(100,*) table_lookup%varNames(i)
+      read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%varNames(i)
    enddo
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%dimsCount
-      read(100,*) table_lookup%units(i)
+      read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%units(i)
    enddo
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%dimsCount
-      read(100,*) table_lookup%minVals(i),table_lookup%maxVals(i)
+      read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%minVals(i),table_lookup%maxVals(i)
    enddo
 
    do i=1,table_lookup%dimsCount
-      if (table_lookup%minVals(i) > table_lookup%maxVals(i)) call abort()
-      if (table_lookup%idims(i) > 1) then
-         table_lookup%steps(i) = (table_lookup%maxVals(i)-table_lookup%minVals(i))/(table_lookup%idims(i)-1)
-      else
-         call abort()
-      end if
+      message = 'invalid axis size or bounds in CLUST descriptor'
+      if (.not. ieee_is_finite(table_lookup%minVals(i)) .or. &
+          .not. ieee_is_finite(table_lookup%maxVals(i))) go to 900
+      if (table_lookup%minVals(i) >= table_lookup%maxVals(i)) go to 900
+      if (table_lookup%idims(i) < 2) go to 900
+      table_lookup%steps(i) = (table_lookup%maxVals(i)-table_lookup%minVals(i))/(table_lookup%idims(i)-1)
    enddo
 
-   read(100,*)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
    do i=1,table_lookup%dimsCount
-      read(100,*) table_lookup%isLog10(i)
+      read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%isLog10(i)
    enddo
 
-   read(100,*)
-   read(100,*) bin_file_path_in_desc
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message) bin_file_path_in_desc
 
-   read(100,*)
-   read(100,*) table_lookup%valuesCount
+   read(descriptor_unit,*,err=900,end=900,iomsg=message)
+   read(descriptor_unit,*,err=900,end=900,iomsg=message) table_lookup%valuesCount
 
-   allocate(table_lookup%tbl(table_lookup%valuesCount,table_lookup%varsCount))
-   allocate(temp(table_lookup%valuesCount,table_lookup%varsCount))
+   message = 'table value count does not match the descriptor dimensions'
+   expected_count = 1
+   do i=1,table_lookup%dimsCount
+      expected_count = expected_count*table_lookup%idims(i)
+      if (expected_count > table_lookup%valuesCount) go to 900
+   end do
+   if (table_lookup%valuesCount /= expected_count) go to 900
+   close(descriptor_unit)
 
-   open(101,file=trim(table_bin_file_path),status="old",form="unformatted", &
-     access="stream")
-
-   read(101) temp
-
-   !write(4341,*) 'RAWSCAN:', 'valuesCount=', table_lookup%valuesCount, &
-   !          'varsCount=', table_lookup%varsCount
+   path = table_bin_file_path
+   open(newunit=binary_unit,file=path,status="old",action="read",form="unformatted", &
+        access="stream",err=900,iomsg=message)
+   inquire(unit=binary_unit,size=binary_size,err=900,iomsg=message)
+   message = 'binary size does not match the CLUST descriptor'
+   if (binary_size /= 4_int64*table_lookup%valuesCount*table_lookup%varsCount) go to 900
+   allocate(table_lookup%tbl(table_lookup%valuesCount,table_lookup%varsCount),stat=i,errmsg=message)
+   if (i /= 0) go to 900
+   allocate(temp(table_lookup%valuesCount,table_lookup%varsCount),stat=i,errmsg=message)
+   if (i /= 0) go to 900
+   read(binary_unit,err=900,end=900,iomsg=message) temp
+   close(binary_unit)
 
    do j_conv = 1, table_lookup%varsCount
      do i_conv = 1, table_lookup%valuesCount
@@ -442,8 +462,10 @@ subroutine load_from_bin_file(descriptor_file_path,table_bin_file_path,table_loo
        write(*,*) '===='
    endif
 
-   close(100)
-   close(101)
+   return
+
+900 write(*,'(A)') 'CLUST: cannot load '//path//': '//trim(message)
+   call abort()
 end subroutine load_from_bin_file
 
 

@@ -2172,7 +2172,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   USE mo_time_control, ONLY: time_step_len!, delta_time
   USE mo_kind,         ONLY: dp
   USE mo_physical_constants, ONLY: avo
-  USE mo_ham_m7ctl,    ONLY: nsnucl, nonucl
+  USE mo_ham_m7ctl,    ONLY: nsnucl, nonucl, npf_clust
   USE mo_ham,          ONLY: naerocomp, mw_so4
   USE mo_ham_m7_nucl,  ONLY: nucl_vehkamaeki, nucl_kazil_lovejoy, clust_nucleation, &
        nucl_activation, nucl_kinetic
@@ -2273,7 +2273,7 @@ SUBROUTINE m7_nuck(kproma,  kbdim,  klev,   krow,          &
   
   ! NH3/H2SO4 nucleation (CLUST) Svenhag 2025
 
-  IF (nsnucl == 1) THEN
+  IF (npf_clust .AND. nsnucl == 1) THEN
       CALL clust_nucleation(kproma,kbdim,klev,ptp1,prhp1,zh2so4_cf0,pmolecNH3,pcs,PLSM,papp1,PGELAM,PGELAT,znhrate)
   ELSE
       znhrate(1:kproma,:) = 0.0_dp

@@ -11,3 +11,5 @@ directory. Please ensure that sufficient disk space is available.
 Alternatively, you can replace this directory with a symbolic link to
 another location on your file system.
 
+
+For HAM-M7 CLUST lookup data and staging instructions, see clust/README.md.
