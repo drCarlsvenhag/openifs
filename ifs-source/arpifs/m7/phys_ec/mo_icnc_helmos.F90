@@ -72,8 +72,8 @@ CONTAINS
     !
     ! Outputs: PINP_STD_L [#/standard litre], PICNC_M3 [#/ambient m3].
     ! Status OK/EMPTY means usable outputs. All other statuses return -1
-    ! (invalid marker, never a physical concentration). No floors or caps.
-    ! Negative/nonfinite number is invalid. Exactly empty modes need no
+    ! (invalid marker, never a physical concentration). No INP minimum or cap.
+    ! Reject nonfinite numbers. Floor only the filtered total at zero. Exactly empty modes need no
     ! valid radius. Nonempty modes require positive finite dry radii.
 
     REAL(KIND=JPRB), INTENT(IN) :: PT, PP, PQ, PTSTD, PPSTD, PTMIN_C, PTMAX_C
@@ -84,7 +84,9 @@ CONTAINS
     INTEGER(KIND=JPIM) :: JM
     REAL(KIND=JPRB) :: ZLO, ZHI, ZFRAC, ZLOGD, ZLOGSUM, ZTERM
     REAL(KIND=JPRB) :: ZLOGRHO, ZLOGCONV, ZLOGN
-    LOGICAL :: LLPOPULATED
+    REAL(KIND=JPRB) :: ZSUM, ZNEXT, ZCORR
+    INTEGER(KIND=JPIM) :: ISHIFT
+    LOGICAL :: LLPOPULATED, LLSIGNED
 
     IF (PRESENT(PNAER_STD_CM3)) PNAER_STD_CM3=-1._JPRB
     PINP_STD_L=-1._JPRB
@@ -106,13 +108,6 @@ CONTAINS
         END IF
       END DO
     END IF
-    IF (ANY(PNUMBER < 0._JPRB)) THEN
-      DO JM=1,7
-        IF (PNUMBER(JM) < 0._JPRB) THEN
-          RETURN
-        END IF
-      END DO
-    END IF
     IF (.NOT. ALL(IEEE_IS_FINITE(PDMIN)) .OR. .NOT. ALL(IEEE_IS_FINITE(PDMAX))) THEN
       RETURN
     END IF
@@ -126,6 +121,14 @@ CONTAINS
       RETURN
     END IF
 
+    LLSIGNED=ANY(PNUMBER < 0._JPRB)
+    ZSUM=0._JPRB
+    ZCORR=0._JPRB
+    ! Leave headroom for seven signed terms near the floating-point limit.
+    ISHIFT=0
+    IF (LLSIGNED) THEN
+      IF (MAXVAL(ABS(PNUMBER)) > HUGE(1._JPRB)/8._JPRB) ISHIFT=3
+    END IF
     LLPOPULATED=.FALSE.
     ZLOGSUM=0._JPRB
     DO JM=1,7
@@ -156,6 +159,20 @@ CONTAINS
       IF (ZFRAC <= 0._JPRB .OR. ZFRAC > 1._JPRB) THEN
         RETURN
       END IF
+      IF (LLSIGNED) THEN
+        ! Sum signed in-band contributions with Neumaier compensation.
+        ZTERM=SCALE(PNUMBER(JM),-ISHIFT)*ZFRAC
+        IF (ABS(ZTERM) < TINY(1._JPRB)) RETURN
+        ZNEXT=ZSUM+ZTERM
+        IF (ABS(ZSUM) >= ABS(ZTERM)) THEN
+          ZCORR=ZCORR+((ZSUM-ZNEXT)+ZTERM)
+        ELSE
+          ZCORR=ZCORR+((ZTERM-ZNEXT)+ZSUM)
+        END IF
+        ZSUM=ZNEXT
+        KSTATUS=ICNC_INVALID
+        CYCLE
+      END IF
       ZTERM=LOG(PNUMBER(JM))+LOG(ZFRAC)
       IF (.NOT. LLPOPULATED) THEN
         ZLOGSUM=ZTERM
@@ -165,6 +182,18 @@ CONTAINS
       END IF
       KSTATUS=ICNC_INVALID
     END DO
+
+    IF (LLSIGNED) THEN
+      ZSUM=ZSUM+ZCORR
+      ! Apply zero only after summing all signed in-band contributions.
+      IF (ZSUM <= 0._JPRB) THEN
+        IF (PRESENT(PNAER_STD_CM3)) PNAER_STD_CM3=0._JPRB
+        CALL HELMOS_INP_TARGET(PT, PP, 0._JPRB, PTSTD, PPSTD, PTMIN_C, PTMAX_C, &
+          & PINP_STD_L, PICNC_M3, KSTATUS)
+        RETURN
+      END IF
+      ZLOGSUM=LOG(ZSUM)+ISHIFT*LOG(2._JPRB)
+    END IF
 
     ! Match moist-air density in HAM_SUBM_INTERFACE, not interface ZRHO.
     ! Caller supplies #/kg, not #/m3: apply this density exactly once.
